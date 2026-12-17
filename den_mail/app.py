@@ -79,6 +79,10 @@ class FastmailApp(Adw.Application):
         open_mail = Gio.SimpleAction.new("open-mail", GLib.VariantType.new("s"))
         open_mail.connect("activate", lambda _a, p: self._open_mail(p.get_string()))
         self.add_action(open_mail)
+        if sys.platform == "darwin":   # mailto: Apple Events, the Dock icon, the app menu
+            from .macos import appglue
+
+            appglue.install(self)
         # Remote-controllable (gapplication action <id> set-theme "'light'") for debugging theme switches.
         theme = Gio.SimpleAction.new("set-theme", GLib.VariantType.new("s"))
         theme.connect("activate", self._set_theme)
@@ -124,6 +128,12 @@ class FastmailApp(Adw.Application):
             uri = f.get_uri()
             if uri.startswith("mailto:"):
                 self._open_mailto(uri)
+
+    def open_uri_from_system(self, uri: str) -> None:
+        """A URI handed over by the system outside GApplication's open (macOS Apple Events)."""
+        self.activate()
+        if uri.startswith("mailto:"):
+            self._open_mailto(uri)
 
     def _open_mailto(self, uri: str) -> None:
         parsed = urlparse(uri)
@@ -177,7 +187,9 @@ def main_entry() -> int:
     except ImportError:  # optional: without it the process merely shows as python3
         pass
     else:
-        setproctitle.setproctitle("den-mail")  # what top, btop and ps show (#30)
+        # Inside Den Mail.app macOS takes the name in the menu bar and the Dock from the
+        # process title, so it gets the app's name there.
+        setproctitle.setproctitle(APP_NAME if os.environ.get("DEN_MAIL_BUNDLE") else "den-mail")  # ps, top (#30)
     logging.basicConfig(level=logging.DEBUG if os.environ.get("DEN_MAIL_DEBUG") else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     from . import timing

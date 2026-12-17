@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from gi.repository import Adw, Gtk
@@ -22,7 +23,7 @@ class LoginPage(Adw.Bin):
             description=(
                 "Create an API token in Fastmail under Settings → Privacy &amp; Security → API tokens.\n"
                 "Give it the Mail, Submission and Masked Email scopes (plus read-only if you prefer).\n"
-                "The token is stored in your system keyring."
+                "The token is stored in your " + ("Keychain." if sys.platform == "darwin" else "system keyring.")
             ),
         )
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER)

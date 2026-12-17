@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Den Mail</string>
+  <key>CFBundleDisplayName</key><string>Den Mail</string>
+  <key>CFBundleIdentifier</key><string>io.github.felsenuboot.DenMail</string>
+  <key>CFBundleExecutable</key><string>Den Mail</string>
+  <key>CFBundleIconFile</key><string>DenMail</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSHumanReadableCopyright</key><string>MIT licence</string>
+  <key>LSEnvironment</key>
+  <dict>
+    <key>DYLD_FALLBACK_LIBRARY_PATH</key><string>@BREW_LIB@:/usr/local/lib:/usr/lib</string>
+  </dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>Email Address</string>
+      <key>CFBundleURLSchemes</key><array><string>mailto</string></array>
+      <key>LSHandlerRank</key><string>Alternate</string>
+    </dict>
+  </array>
+</dict>
+</plist>

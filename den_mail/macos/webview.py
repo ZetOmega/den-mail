@@ -99,11 +99,11 @@ _JS_SELECT_ALL = "window.getSelection().selectAllChildren(document.body)"
 _JS_CLEAR_SELECTION = "window.getSelection().removeAllRanges()"
 
 
-class _SchemeHandler(Foundation.NSObject):
+class _DenCidSchemeHandler(Foundation.NSObject):
     """Serves fmcid://<email>/<cid> from the message's inline parts (WKURLSchemeHandler)."""
 
     def init(self):
-        self = objc.super(_SchemeHandler, self).init()
+        self = objc.super(_DenCidSchemeHandler, self).init()
         if self is not None:
             self.stopped = set()
         return self
@@ -145,11 +145,11 @@ class _SchemeHandler(Foundation.NSObject):
         self.stopped.add(id(task))
 
 
-class _Delegate(Foundation.NSObject):
+class _DenWebViewDelegate(Foundation.NSObject):
     """Navigation and UI delegate: only the initial load stays in the view; links go to the browser."""
 
     def initWithOwner_(self, owner):
-        self = objc.super(_Delegate, self).init()
+        self = objc.super(_DenWebViewDelegate, self).init()
         if self is not None:
             self.owner = weakref.ref(owner)
         return self
@@ -196,7 +196,7 @@ class _Delegate(Foundation.NSObject):
             owner._reload()
 
 
-class _NativeView(WebKit.WKWebView):
+class _DenNativeWebView(WebKit.WKWebView):
     """Never the target of an event: GTK delivers them to the placeholder (and would anyway)."""
 
     def hitTest_(self, _point):
@@ -206,7 +206,7 @@ class _NativeView(WebKit.WKWebView):
         return False
 
 
-class _Clip(AppKit.NSView):
+class _DenWebViewClip(AppKit.NSView):
     """Clips the web view to the visible part of the placeholder; flipped like GTK's view."""
 
     def isFlipped(self):
@@ -233,7 +233,7 @@ def _get_configuration():
         if hasattr(prefs, "setElementFullscreenEnabled_"):
             prefs.setElementFullscreenEnabled_(False)
         conf.setMediaTypesRequiringUserActionForPlayback_(WebKit.WKAudiovisualMediaTypeAll)
-        handler = _SchemeHandler.alloc().init()
+        handler = _DenCidSchemeHandler.alloc().init()
         _keep.add(handler)
         conf.setURLSchemeHandler_forURLScheme_(handler, CID_SCHEME)
         _configuration = conf
@@ -259,7 +259,7 @@ def warm_up() -> None:
     """Start the web content process and compile the content rules before the first message."""
     if _rule_list is None:
         _compile_rules()
-    view = _NativeView.alloc().initWithFrame_configuration_(((0, 0), (10, 10)), _get_configuration())
+    view = _DenNativeWebView.alloc().initWithFrame_configuration_(((0, 0), (10, 10)), _get_configuration())
     view.loadHTMLString_baseURL_("<!DOCTYPE html><html><body></body></html>", None)
     _keep.add(view)
 
@@ -336,8 +336,8 @@ class MacWebView(Gtk.Widget):
         # configuration would otherwise share the controller with every other view.
         conf = _get_configuration().copy()
         conf.setUserContentController_(WebKit.WKUserContentController.alloc().init())
-        self._web = _NativeView.alloc().initWithFrame_configuration_(((0, 0), (100, 100)), conf)
-        self._delegate = _Delegate.alloc().initWithOwner_(self)
+        self._web = _DenNativeWebView.alloc().initWithFrame_configuration_(((0, 0), (100, 100)), conf)
+        self._delegate = _DenWebViewDelegate.alloc().initWithOwner_(self)
         self._web.setNavigationDelegate_(self._delegate)
         self._web.setUIDelegate_(self._delegate)
         self._web.setAllowsBackForwardNavigationGestures_(False)
@@ -345,7 +345,7 @@ class MacWebView(Gtk.Widget):
         if hasattr(self._web, "setInspectable_"):
             self._web.setInspectable_(False)
         self._web.setValue_forKey_(False, "drawsBackground")  # GTK's card shows through, as on Linux
-        self._clip = _Clip.alloc().initWithFrame_(((0, 0), (0, 0)))
+        self._clip = _DenWebViewClip.alloc().initWithFrame_(((0, 0), (0, 0)))
         self._clip.setWantsLayer_(True)
         self._clip.layer().setMasksToBounds_(True)
         self._clip.addSubview_(self._web)

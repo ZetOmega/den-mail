@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from collections.abc import Callable
 
@@ -52,6 +53,18 @@ from .widgets import confirm, secret_entry, text_prompt
 log = logging.getLogger(__name__)
 
 
+def _with_window_controls(page: Gtk.Widget) -> Gtk.Widget:
+    """On macOS a page without a header bar has no traffic lights and cannot be dragged:
+    give the sign-in, loading and lock pages an empty, flat one there."""
+    if sys.platform != "darwin":
+        return page
+    header = Adw.HeaderBar(show_title=False)
+    header.add_css_class("flat")
+    view = Adw.ToolbarView(content=page)
+    view.add_top_bar(header)
+    return view
+
+
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, config: Config):
         super().__init__(application=app, title=APP_NAME)
@@ -99,10 +112,10 @@ class MainWindow(Adw.ApplicationWindow):
         self.toast_overlay.set_child(self.stack)
         self.set_content(self.toast_overlay)
         self.login = LoginPage(self._on_login_submit)
-        self.stack.add_named(self.login, "login")
+        self.stack.add_named(_with_window_controls(self.login), "login")
         self.loading = Adw.StatusPage(title="Connecting…")
         self.loading.set_child(Adw.Spinner())
-        self.stack.add_named(self.loading, "loading")
+        self.stack.add_named(_with_window_controls(self.loading), "loading")
         # The lock screen (#28): the mail is hidden until the user proves it is them.
         self.locked = False
         self._before_lock = "main"
@@ -113,7 +126,7 @@ class MainWindow(Adw.ApplicationWindow):
         unlock.add_css_class("pill")
         unlock.connect("clicked", lambda *_: self.unlock())
         self.lock_page.set_child(unlock)
-        self.stack.add_named(self.lock_page, "locked")
+        self.stack.add_named(_with_window_controls(self.lock_page), "locked")
         self.idle = lock.IdleTimer(self.lock_idle)
         self.idle.set_minutes(int(config.get("lock_idle_minutes", 0)) if config.get("lock_enabled") else 0)
         self.track_activity(self)
@@ -759,6 +772,15 @@ class MainWindow(Adw.ApplicationWindow):
         app = self.get_application()
         if app is None:
             return
+        if sys.platform == "darwin":   # GLib's Cocoa notifications are not shown any more
+            from ..macos import notify
+
+            locked = self.locked   # nothing about the message while the mail is hidden
+            if notify.send(app, f"mail-{e['id']}", "New mail" if locked else
+                           (sender.get("name") or sender.get("email") or "New mail"),
+                           None if locked else (e.get("subject") or "(no subject)"),
+                           None if locked else icon_path, None if locked else e["id"]):
+                return
         if self.locked:   # nothing about the message while the mail is hidden
             n = Gio.Notification.new("New mail")
             n.set_default_action("app.activate")

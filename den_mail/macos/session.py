@@ -44,9 +44,9 @@ def authenticate(on_result: Callable[[bool, str | None], None]) -> None:
                                                   REASON, reply)
 
 
-class _Observer(Foundation.NSObject):
+class _DenScreenLockObserver(Foundation.NSObject):
     def initWithCallback_(self, callback):
-        self = objc.super(_Observer, self).init()
+        self = objc.super(_DenScreenLockObserver, self).init()
         if self is not None:
             self.callback = callback
         return self
@@ -58,7 +58,7 @@ class _Observer(Foundation.NSObject):
 def watch_screen_lock(on_lock: Callable[[], None]) -> list:
     """Call `on_lock` when the screen locks, the screen saver starts, the user switches away
     (fast user switching) or the Mac goes to sleep. Returns tokens for the caller to keep."""
-    observer = _Observer.alloc().initWithCallback_(on_lock)
+    observer = _DenScreenLockObserver.alloc().initWithCallback_(on_lock)
     distributed = Foundation.NSDistributedNotificationCenter.defaultCenter()
     for name in ("com.apple.screenIsLocked", "com.apple.screensaver.didstart"):
         distributed.addObserver_selector_name_object_(observer, b"fire:", name, None)
