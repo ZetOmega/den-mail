@@ -38,6 +38,79 @@ language, can be pointed at; one import ties it to the package (#165).
 4. **A native Swift port: a SwiftPM core package plus a SwiftUI app.**
    Recommended, below.
 
+## The GTK app on macOS
+
+Added 2026-12-17, on the owner's fork: option 1 was tried after all, and the
+blockers listed there have answers, so the Linux app now runs on a Mac with
+the same look and features. This does not replace the Swift plan below; it
+is the cheap way to have Den Mail on the MacBook now, from the same code.
+Every difference sits behind a `sys.platform == "darwin"` check or in
+`den_mail/macos/`, which Linux never imports.
+
+| Linux | macOS | Where |
+| --- | --- | --- |
+| WebKitGTK 6.0 view for HTML mail | A WKWebView laid over a GTK placeholder widget | `macos/webview.py` |
+| libsecret, `login` collection | Login Keychain, generic passwords, service `io.github.felsenuboot.DenMail` | `macos/keychain.py` |
+| polkit prompt (lock method "system") | LocalAuthentication: Touch ID, Apple Watch or the login password | `macos/session.py` |
+| A Den Mail keyring collection (lock method "keyring") | Not offered (no Secret Service) | `lock.py` |
+| logind `Lock`, ScreenSaver `ActiveChanged` | `com.apple.screenIsLocked`, screen saver start, user switch, sleep | `macos/session.py` |
+| `Gio.Notification` | UserNotifications (GLib's Cocoa backend uses the retired NSUserNotificationCenter) | `macos/notify.py` |
+| `mailto:` through `HANDLES_OPEN` | GetURL Apple Event, `CFBundleURLTypes` in the bundle | `macos/appglue.py` |
+| `setproctitle("den-mail")` | `setproctitle("Den Mail")` inside the bundle (macOS names the app after it) | `app.py` |
+| Ctrl shortcuts | ⌘ as well, shown in menus, tooltips and the shortcuts dialog | `shortcuts.py` |
+| Desktop entry, `install.sh` | `Den Mail.app` from `packaging/macos/build-app.sh` | `packaging/macos/` |
+
+### Why the HTML view is a WKWebView over GTK
+
+The message body has to look and behave as on Linux: the sanitised document,
+remote content blocked until allowed, the dark-mode rewrite, inline images,
+links opening in the browser, selectable text, and the height following the
+content inside the conversation's scrolled column. Three ways were weighed:
+
+1. **Text fallback** (`DEN_MAIL_NO_WEBKIT`): works today, loses all HTML
+   layout. Not the same app.
+2. **Render offscreen, show a picture.** A hidden WKWebView renders the page
+   and GTK shows a snapshot. Stacking and scrolling would be free, but every
+   selection change would mean a new snapshot, and text selection, hover and
+   rendering speed suffer.
+3. **A live WKWebView in the window, kept over a placeholder** (chosen). The
+   page is drawn by the same WebKit engine WebKitGTK is built from, from the
+   same document and CSS, so it looks the same. The placeholder is a normal
+   GTK widget in the card; after each frame GTK paints, the native view is
+   moved to the placeholder's position and clipped to the scrolled windows
+   around it, so it follows scrolling, resizing and card animations in the
+   same frame. GTK's macOS backend reads every event of its window itself,
+   so the native view never receives any: the placeholder handles them and
+   asks the page through `evaluateJavaScript` (which works while page scripts
+   are off): which link is under the pointer (cursor, tooltip with the URL,
+   click opens it in the browser), where a selection starts and ends
+   (drag, double- and triple-click), and what to copy (⌘C). Scrolling stays
+   GTK's own, kinetic scrolling included. A subview is drawn above GTK's
+   content, so while a libadwaita dialog is open the page is swapped for a
+   snapshot that GTK draws under the dialog's dimming, and toasts are cut
+   out of the view with a mask.
+
+Security matches Linux: the sanitiser's output, page JavaScript off, a
+non-persistent data store, the `fmcid:` scheme through a
+`WKURLSchemeHandler`, every navigation but the initial load cancelled, and a
+compiled content rule list that blocks every remote load until the user
+allows remote content (a second line behind the sanitiser, per message view).
+
+What it does not do: the context menu (off on Linux too), drag and drop out
+of the page, and find-in-page. Text selection is driven through the page,
+so it is character-accurate but has no autoscroll while dragging past the
+edge of the pane.
+
+### Testing on the Mac
+
+`DEN_MAIL_NO_WEBKIT=1 .venv/bin/python -m pytest -q` runs the suite;
+`tests/test_macos.py` adds the Keychain round trip, the lock's methods, the
+remote-content block and the page selection helpers against a real
+WKWebView (skipped on Linux). The fake server and the autopilot work as
+described in `DEVELOPMENT.md`; the autopilot's `screenshot <path>` step
+renders the window through GSK and composites the web views in, so
+screenshots need no screen-recording permission.
+
 ## Recommendation: a sister project in Swift
 
 A second repository, `den-mail-mac`, with two targets:

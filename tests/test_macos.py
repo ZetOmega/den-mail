@@ -138,5 +138,10 @@ def test_selection_and_links_through_the_placeholder():
         + ", window.getSelection().toString())"
     value, _view = _render(html, False, js)
     assert str(value).strip() == "alpha beta gamma"
-    value, _view = _render(html, False, webview._JS_LINK_AT % (10, 30))
-    assert '"href": "https://example.com/x"'.replace(": ", ":") in str(value)
+    at_link = webview._JS_LINK_AT.replace(
+        "(%f, %f)", "(document.querySelector('a').getBoundingClientRect().left + 2, "
+                    "document.querySelector('a').getBoundingClientRect().top + 5)")
+    value, _view = _render(html, False, at_link)
+    assert '"href":"https://example.com/x"' in str(value)
+    value, _view = _render(html, False, webview._JS_LINK_AT % (300, 10))
+    assert '"href":""' in str(value)

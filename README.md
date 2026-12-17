@@ -104,6 +104,50 @@ Fastmail.
 
 Something off? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
+### macOS
+
+The same GTK app runs natively on a Mac (Apple silicon or Intel) with
+Homebrew's GTK 4 and libadwaita. HTML mail is shown by the system's WebKit
+(the engine WebKitGTK is built from), the token lives in the login Keychain,
+the lock unlocks with Touch ID or the login password, and new mail is
+announced in Notification Centre.
+
+![Den Mail on macOS, dark theme](docs/macos/inbox-dark.png)
+
+```
+brew install gtk4 libadwaita pygobject3 librsvg adwaita-icon-theme python
+git clone https://github.com/felsenuboot/den-mail.git
+cd den-mail
+packaging/macos/build-app.sh            # makes dist/Den Mail.app
+cp -R "dist/Den Mail.app" /Applications/
+```
+
+Open *Den Mail* from Launchpad or the Applications folder. To update, pull
+and run `build-app.sh` again. The bundle carries a copy of the app and a
+small Python environment with PyObjC, and uses Homebrew's GTK, libadwaita
+and Python from `/opt/homebrew`; after `brew upgrade` changes the Python
+minor version, rebuild it. It is signed ad hoc, so it runs on the Mac that
+built it; macOS asks once whether it may show notifications, and asks for
+Keychain access again when a token saved by another build is read. To make it the default mail app (for `mailto:`
+links), choose it in *Mail → Settings → General → Default email reader*.
+
+Without the bundle, from the checkout:
+
+```
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install pyobjc-framework-WebKit pyobjc-framework-Security \
+    pyobjc-framework-LocalAuthentication pyobjc-framework-UserNotifications \
+    pyobjc-framework-Quartz setproctitle
+.venv/bin/python -m den_mail
+```
+
+Run that way, the process is Python's (its name and icon in the Dock) and
+macOS shows no notifications; everything else works. Shortcuts use ⌘ where
+Linux uses Ctrl (⌘N, ⌘F, ⌘,, ⌘Q); the single-key ones are the same.
+Settings, the cache and the database are in `~/.config/den-mail`,
+`~/.local/share/den-mail` and `~/.cache/den-mail`, as on Linux.
+[docs/MACOS.md](docs/MACOS.md#the-gtk-app-on-macos) has the details.
+
 ## Privacy
 
 The token lives in the system keyring. Remote images stay blocked until you

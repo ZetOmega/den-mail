@@ -4,7 +4,16 @@ version = "0.6.5"
 description = "A Fastmail (JMAP) mail client in GTK4 + libadwaita"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-dependencies = ["PyGObject>=3.46", "setproctitle>=1.3.3"]
+dependencies = [
+  "PyGObject>=3.46",
+  "setproctitle>=1.3.3",
+  # macOS only: the system WebKit, Keychain, LocalAuthentication and notifications (docs/MACOS.md)
+  "pyobjc-framework-WebKit; sys_platform == 'darwin'",
+  "pyobjc-framework-Security; sys_platform == 'darwin'",
+  "pyobjc-framework-LocalAuthentication; sys_platform == 'darwin'",
+  "pyobjc-framework-UserNotifications; sys_platform == 'darwin'",
+  "pyobjc-framework-Quartz; sys_platform == 'darwin'",
+]
 
 [project.scripts]
 den-mail = "den_mail.app:main_entry"
@@ -14,7 +23,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["den_mail", "den_mail.jmap", "den_mail.store", "den_mail.models", "den_mail.ui", "den_mail.html", "den_mail.classify"]
+packages = ["den_mail", "den_mail.jmap", "den_mail.store", "den_mail.models", "den_mail.ui", "den_mail.html", "den_mail.classify", "den_mail.macos"]
 
 [tool.setuptools.package-data]
 den_mail = ["style.css", "den-calligraphy.png", "icons/**/*.svg"]
