@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from collections.abc import Callable
 from urllib.parse import unquote
 
@@ -25,7 +26,16 @@ from .widgets import open_uri
 log = logging.getLogger(__name__)
 
 HAVE_WEBKIT = False
-if not os.environ.get("DEN_MAIL_NO_WEBKIT"):
+MAC_WEBKIT = None  # den_mail.macos.webview on macOS, where WebKitGTK does not exist
+if not os.environ.get("DEN_MAIL_NO_WEBKIT") and sys.platform == "darwin":
+    try:
+        from ..macos import webview as MAC_WEBKIT
+
+        MAC_WEBKIT.open_uri = open_uri
+        HAVE_WEBKIT = True
+    except ImportError as e:  # PyObjC's WebKit bindings are missing
+        log.info("WebKit (PyObjC) not available (%s); using text fallback for HTML mail", e)
+elif not os.environ.get("DEN_MAIL_NO_WEBKIT"):
     # WebKitGTK's DMA-BUF renderer intermittently paints nothing on NVIDIA/Wayland
     # setups; mail bodies are static, so the plain renderer costs us nothing.
     os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
@@ -50,6 +60,8 @@ _resolver: CidResolver | None = None
 def set_cid_resolver(resolver: CidResolver) -> None:
     global _resolver
     _resolver = resolver
+    if MAC_WEBKIT is not None:
+        MAC_WEBKIT.resolver = resolver
 
 
 def _get_context():
@@ -81,7 +93,12 @@ def _on_cid_request(request) -> None:
     _resolver(email_id, cid, done)
 
 
-if HAVE_WEBKIT:
+if HAVE_WEBKIT and MAC_WEBKIT is not None:
+
+    warm_up = MAC_WEBKIT.warm_up
+    _SizedWebView = MAC_WEBKIT.MacWebView
+
+elif HAVE_WEBKIT:
 
     _primary_view = None
 
@@ -301,6 +318,7 @@ class MessageBody(Gtk.Box):
             self._sync_quote_button(result.has_quotes)
             web = self._ensure_web()
             web.show_quotes = self.quotes_shown
+            web.remote_allowed = allow_remote
             rgba = Gdk.RGBA()
             rgba.parse("#1e1e1e" if dark else "#ffffff")
             web.set_background_color(rgba)

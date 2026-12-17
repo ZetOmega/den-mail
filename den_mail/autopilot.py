@@ -32,6 +32,7 @@ Commands:
   state                log panes, focus, search text and the selected conversations
   row-pos <mailbox>    log where that sidebar row is, in window coordinates
   trace-keys           log each key press as it passes the focused widget's ancestors
+  screenshot <path>    save the newest window as a PNG, HTML bodies included (no screen capture needed)
   quit                 exit the application
 """
 
@@ -172,6 +173,8 @@ def _run(app, steps: list[str]) -> bool:
                 item = item.threads[0]   # a sender row: use its first thread
             if item is not None:
                 win._on_thread_context_menu(item, 200, 80 + idx * 73)
+        elif cmd == "screenshot" and win:
+            _screenshot(_newest_window(app) or win, arg.strip() or "den-mail.png")
         elif cmd == "maximize" and win:
             win.maximize()
         elif cmd == "measure" and win:
@@ -340,3 +343,50 @@ def _trace_keys(win) -> None:
             widget.add_controller(ctrl)
             _trace_controllers.append((widget, ctrl))
     log.info("trace-keys: watching %d widgets from %s up", len(widgets), type(widgets[0]).__name__ if widgets else None)
+
+
+def _newest_window(app):
+    windows = [w for w in app.get_windows() if w.get_visible()]
+    return windows[0] if windows else None
+
+
+def _screenshot(win, path: str, scale: float = 2.0) -> None:
+    """Render `win` to a PNG through GSK. On macOS the HTML bodies are native views GTK
+    cannot draw, so their snapshots are composited in at their place."""
+    from gi.repository import Graphene, Gtk
+
+    views = []
+    try:
+        from .ui.message_body import MAC_WEBKIT
+
+        if MAC_WEBKIT is not None:
+            views = [v for v in list(MAC_WEBKIT.MacWebView.instances) if v.get_root() is win and v.get_mapped()]
+    except ImportError:
+        pass
+    shots: list = []
+
+    def finish() -> None:
+        width, height = win.get_width(), win.get_height()
+        snap = Gtk.Snapshot()
+        snap.scale(scale, scale)
+        Gtk.WidgetPaintable.new(win).snapshot(snap, width, height)
+        for texture, (x, y, w, h) in shots:
+            if texture is not None:
+                snap.append_texture(texture, Graphene.Rect().init(x, y, w, h))
+        node = snap.to_node()
+        texture = win.get_renderer().render_texture(node, Graphene.Rect().init(0, 0, width * scale, height * scale))
+        texture.save_to_png(path)
+        log.info("screenshot: %s (%dx%d)", path, texture.get_width(), texture.get_height())
+
+    remaining = [len(views)]
+
+    def got(texture, rect) -> None:
+        shots.append((texture, rect))
+        remaining[0] -= 1
+        if remaining[0] == 0:
+            finish()
+
+    if not views:
+        finish()
+    for view in views:
+        view.snapshot_visible(win, got)
