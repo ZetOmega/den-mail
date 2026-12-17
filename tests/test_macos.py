@@ -25,6 +25,45 @@ def test_keychain_round_trip():
     assert keychain.load_secret(account) is None
 
 
+FAKE_HELPER = """#!/bin/sh
+# Stands in for Den Mail Keychain: one secret per account, kept as a file.
+store="$FAKE_KEYCHAIN"
+case "$1" in
+  get) [ -f "$store/$2" ] || exit 1; cat "$store/$2" ;;
+  set) cat > "$store/$2"; printf '%s' "$3" > "$store/$2.label" ;;
+  delete) rm -f "$store/$2" "$store/$2.label" ;;
+  *) echo "keychain lookup failed: OSStatus -25293" >&2; exit 2 ;;
+esac
+"""
+
+
+def test_the_bundle_goes_through_its_keychain_helper(tmp_path, monkeypatch, caplog):
+    from den_mail.macos import keychain
+
+    (tmp_path / "Contents/MacOS").mkdir(parents=True)
+    (tmp_path / "Contents/Resources").mkdir()
+    helper = tmp_path / "Contents/MacOS" / keychain.HELPER_NAME
+    helper.write_text(FAKE_HELPER)
+    helper.chmod(0o755)
+    store = tmp_path / "store"
+    store.mkdir()
+    monkeypatch.setenv("DEN_MAIL_BUNDLE", str(tmp_path / "Contents/Resources"))
+    monkeypatch.setenv("FAKE_KEYCHAIN", str(store))
+    monkeypatch.delenv("DEN_MAIL_TOKEN", raising=False)
+
+    assert keychain.load_token("work") is None
+    assert keychain.store_token("tök€n", "work")
+    assert keychain.load_token("work") == "tök€n"
+    assert (store / "work.label").read_text() == "Den Mail API token (work)"
+    keychain.clear_token("work")
+    assert keychain.load_token("work") is None
+    assert not caplog.records
+
+    helper.write_text("#!/bin/sh\necho 'answers only to Den Mail' >&2; exit 3\n")
+    assert keychain.load_secret("x") is None
+    assert "answers only to Den Mail" in caplog.text
+
+
 def test_secrets_module_uses_the_keychain():
     from den_mail import secrets
     from den_mail.macos import keychain

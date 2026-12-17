@@ -126,9 +126,15 @@ Open *Den Mail* from Launchpad or the Applications folder. To update, pull
 and run `build-app.sh` again. The bundle carries a copy of the app and a
 small Python environment with PyObjC, and uses Homebrew's GTK, libadwaita
 and Python from `/opt/homebrew`; after `brew upgrade` changes the Python
-minor version, rebuild it. It is signed ad hoc, so it runs on the Mac that
-built it; macOS asks once whether it may show notifications, and asks for
-Keychain access again when a token saved by another build is read. To make it the default mail app (for `mailto:`
+minor version, rebuild it. The first build makes a self-signed certificate
+that only signs local builds of Den Mail (in a keychain of its own under
+`~/Library/Application Support/Den Mail Signing`) and every later build is
+signed with it, so the bundle runs on the Mac that built it. macOS asks once
+whether it may show notifications. The Keychain is only used through a small
+helper inside the bundle, `Den Mail Keychain`, which stays the same from one
+build to the next. So the first time it reads a token saved by an older build,
+macOS asks for the login password once: enter it and click *Always Allow*.
+Rebuilds don't ask again. To make it the default mail app (for `mailto:`
 links), choose it in *Mail → Settings → General → Default email reader*.
 
 Without the bundle, from the checkout:

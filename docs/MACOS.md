@@ -50,7 +50,7 @@ Every difference sits behind a `sys.platform == "darwin"` check or in
 | Linux | macOS | Where |
 | --- | --- | --- |
 | WebKitGTK 6.0 view for HTML mail | A WKWebView laid over a GTK placeholder widget | `macos/webview.py` |
-| libsecret, `login` collection | Login Keychain, generic passwords, service `io.github.felsenuboot.DenMail` | `macos/keychain.py` |
+| libsecret, `login` collection | Login Keychain, generic passwords, service `io.github.felsenuboot.DenMail`, through the bundle's `Den Mail Keychain` helper | `macos/keychain.py`, `packaging/macos/keychain-helper.c` |
 | polkit prompt (lock method "system") | LocalAuthentication: Touch ID, Apple Watch or the login password | `macos/session.py` |
 | A Den Mail keyring collection (lock method "keyring") | Not offered (no Secret Service) | `lock.py` |
 | logind `Lock`, ScreenSaver `ActiveChanged` | `com.apple.screenIsLocked`, screen saver start, user switch, sleep | `macos/session.py` |
@@ -100,6 +100,34 @@ What it does not do: the context menu (off on Linux too), drag and drop out
 of the page, and find-in-page. Text selection is driven through the page,
 so it is character-accurate but has no autoscroll while dragging past the
 edge of the pane.
+
+### Why the Keychain goes through a helper
+
+The login Keychain is the legacy file-based one, which admits a process to an item by two
+lists: the access list, which names apps by their designated requirement, and the partition
+list, which names them by Team ID or, for code without an Apple-issued certificate, by
+`cdhash:`. Den Mail's Python is sealed into the bundle, so every build has a new code hash.
+With an ad-hoc signature both lists named that hash, and each rebuild showed the legacy
+"wants to use your confidential information … enter the login keychain password" dialog.
+
+- A stable self-signed certificate (`build-app.sh` makes one once) fixes the access list,
+  because the designated requirement becomes "this identifier, that certificate". It
+  doesn't fix the partition list, which stays `cdhash:`.
+- `codesign --team-identifier` records a Team ID on a self-signed signature, but the
+  kernel then kills the binary at launch.
+- The data protection Keychain, where an item could ask for Touch ID
+  (`kSecAttrAccessControl` with biometry), returns `errSecMissingEntitlement` (-34018)
+  without a `keychain-access-groups` entitlement, and that needs a provisioning profile with
+  a Team ID. Den Mail.app has neither.
+
+So the app never calls the Keychain itself. `macos/keychain.py` runs
+`Contents/MacOS/Den Mail Keychain` (`packaging/macos/keychain-helper.c`), which
+`build-app.sh` compiles and signs once for each version of its source and then copies
+unchanged into every build. Its hash, and so the one *Always Allow* it gets, survives
+rebuilds. The helper answers only to a parent process that is
+`io.github.felsenuboot.DenMail` signed with its own certificate, so the items are not open to
+other programs. Run from a checkout, where there is no helper, `keychain.py` calls the
+Keychain directly.
 
 ### Testing on the Mac
 

@@ -5,7 +5,7 @@
 #   packaging/macos/build-app.sh [destination-dir]      # default: dist/
 #
 # The bundle holds a copy of the den_mail package and a virtual environment with
-# PyObjC (WebKit, Keychain, notifications) on top of Homebrew's Python, GTK and
+# PyObjC (WebKit, notifications) on top of Homebrew's Python, GTK and
 # libadwaita, which it keeps using from /opt/homebrew. Rebuild after `git pull`.
 set -eu
 
@@ -61,7 +61,53 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$RES/DenMail.icns"
 
-# Ad-hoc signature, so the Keychain and the notification centre recognise the app across launches.
-codesign --force --deep --sign - "$APP"
+# Signed with a self-signed certificate made once on this Mac and reused by every build, so
+# the designated requirement ("this identifier, signed by that certificate") stays the same
+# from one build to the next. The Keychain remembers an "Always Allow" by that requirement:
+# with an ad-hoc signature it named the build's code hash, so every rebuild asked again for
+# the login password. The certificate lives in a keychain of its own, with a random password
+# kept beside it, so signing never needs the login password or a click; it signs nothing but
+# local builds of Den Mail. DEN_MAIL_SIGNING_DIR moves it; delete the directory to start over.
+SIGNING_DIR=${DEN_MAIL_SIGNING_DIR:-"$HOME/Library/Application Support/Den Mail Signing"}
+SIGNING_KC="$SIGNING_DIR/signing.keychain-db"
+SIGNING_NAME="Den Mail Local Signing"
+if [ ! -f "$SIGNING_KC" ]; then
+    echo "Making the signing certificate \"$SIGNING_NAME\" in $SIGNING_DIR (once)"
+    mkdir -p "$SIGNING_DIR" && chmod 700 "$SIGNING_DIR"
+    TMPCERT=$(mktemp -d)
+    (umask 077 && /usr/bin/openssl rand -hex 24 > "$SIGNING_DIR/keychain-password")
+    printf '%s\n' "[req]" "distinguished_name = dn" "prompt = no" "x509_extensions = ext" \
+        "[dn]" "CN = $SIGNING_NAME" "[ext]" "basicConstraints = critical, CA:false" \
+        "keyUsage = critical, digitalSignature" "extendedKeyUsage = critical, codeSigning" \
+        > "$TMPCERT/cert.cnf"
+    /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -config "$TMPCERT/cert.cnf" \
+        -keyout "$TMPCERT/key.pem" -out "$TMPCERT/cert.pem" 2>/dev/null
+    /usr/bin/openssl pkcs12 -export -inkey "$TMPCERT/key.pem" -in "$TMPCERT/cert.pem" \
+        -name "$SIGNING_NAME" -passout pass:den-mail -out "$TMPCERT/identity.p12"
+    security create-keychain -p "$(cat "$SIGNING_DIR/keychain-password")" "$SIGNING_KC"
+    security set-keychain-settings "$SIGNING_KC"            # no auto-lock
+    security import "$TMPCERT/identity.p12" -k "$SIGNING_KC" -P den-mail -T /usr/bin/codesign >/dev/null
+    security set-key-partition-list -S apple-tool:,apple: -k "$(cat "$SIGNING_DIR/keychain-password")" \
+        "$SIGNING_KC" >/dev/null
+    rm -rf "$TMPCERT"
+fi
+security unlock-keychain -p "$(cat "$SIGNING_DIR/keychain-password")" "$SIGNING_KC"
+
+# The Keychain also lists the code allowed in by its hash, and the app's hash changes with
+# every build. So the Keychain is only ever used through a small helper (keychain-helper.c),
+# compiled and signed once per version of its source and copied unchanged into every build:
+# its hash, and so the "Always Allow" given to it, stays.
+HELPER_SRC="$ROOT/packaging/macos/keychain-helper.c"
+HELPER_CACHE="$SIGNING_DIR/keychain-helper-$(shasum -a 256 "$HELPER_SRC" | cut -c1-16)"
+if [ ! -f "$HELPER_CACHE" ]; then
+    cc -O2 -o "$HELPER_CACHE.tmp" "$HELPER_SRC" -framework Security -framework CoreFoundation
+    codesign --force --keychain "$SIGNING_KC" --sign "$SIGNING_NAME" \
+        --identifier io.github.felsenuboot.DenMail.keychain "$HELPER_CACHE.tmp"
+    mv "$HELPER_CACHE.tmp" "$HELPER_CACHE"
+fi
+cp -p "$HELPER_CACHE" "$APP/Contents/MacOS/Den Mail Keychain"
+
+# Not --deep: that would sign the helper again; the bundle's seal takes it as it is.
+codesign --force --keychain "$SIGNING_KC" --sign "$SIGNING_NAME" "$APP"
 codesign --verify --deep --strict "$APP" || echo "warning: the bundle's signature does not verify strictly" >&2
 echo "Done. Move it to /Applications or open it from here: open \"$APP\""
