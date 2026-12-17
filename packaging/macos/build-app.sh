@@ -30,6 +30,14 @@ echo "Python $PYVER, Den Mail $VERSION -> $APP"
     pyobjc-framework-WebKit pyobjc-framework-Security pyobjc-framework-LocalAuthentication \
     pyobjc-framework-UserNotifications pyobjc-framework-Quartz setproctitle
 
+# The venv's python links to Homebrew, outside the bundle; a link that leaves the bundle
+# breaks its seal (codesign --verify --strict), and macOS's notification centre then has no
+# trustworthy identity to ask the user about. A copy of the small launcher binary does not.
+PYLINK="$RES/venv/bin/python$PYVER"
+if [ -L "$PYLINK" ]; then
+    cp "$(readlink -f "$PYLINK")" "$PYLINK.copy" && mv -f "$PYLINK.copy" "$PYLINK"
+fi
+
 cp -R "$ROOT/den_mail" "$RES/den_mail"
 find "$RES/den_mail" -name __pycache__ -prune -exec rm -rf {} +
 "$RES/venv/bin/python3" -m compileall -q "$RES/den_mail"
@@ -54,5 +62,6 @@ done
 iconutil -c icns "$ICONSET" -o "$RES/DenMail.icns"
 
 # Ad-hoc signature, so the Keychain and the notification centre recognise the app across launches.
-codesign --force --deep --sign - "$APP" 2>/dev/null || true
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP" || echo "warning: the bundle's signature does not verify strictly" >&2
 echo "Done. Move it to /Applications or open it from here: open \"$APP\""

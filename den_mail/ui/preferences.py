@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
 
 from .. import shortcuts, version_string
 from .a11y import watch as _a11y_watch
@@ -70,6 +71,65 @@ def advanced_row(*rows: Gtk.Widget) -> Adw.ExpanderRow:
     for r in rows:
         exp.add_row(r)
     return exp
+
+
+def _notify_rows(group: Adw.PreferencesGroup, config) -> None:
+    """The "Notify about new mail" switch. On a Mac it follows what macOS allows: turning it
+    on asks for permission (the system prompt, the first time), and when macOS has said no
+    a row explains and opens System Settings → Notifications."""
+    notify_row = _switch(config, "notify_new_mail", True, "Notify about new mail")
+    group.add(notify_row)
+    app = Gio.Application.get_default()
+    if sys.platform != "darwin" or app is None:
+        return
+    from ..macos import notify
+
+    if not notify.available():
+        return
+    denied = Adw.ActionRow(title="macOS does not allow Den Mail's notifications",
+                           subtitle="Allow them in System Settings, then come back", visible=False)
+    denied.add_prefix(Gtk.Image(icon_name="dialog-warning-symbolic"))
+    open_btn = Gtk.Button(label="Open System Settings", valign=Gtk.Align.CENTER)
+    open_btn.connect("clicked", lambda _b: notify.open_settings())
+    denied.add_suffix(open_btn)
+    group.add(denied)
+    quiet = {"on": False}
+
+    def show(status: str) -> None:
+        wanted = bool(config.get("notify_new_mail", True))
+        denied.set_visible(wanted and status == "denied")
+        notify_row.set_subtitle("" if status != "denied" or not wanted else "Turned off in System Settings")
+        quiet["on"] = True
+        notify_row.set_active(wanted and status != "denied")
+        quiet["on"] = False
+
+    def on_toggle(row, _p) -> None:
+        if quiet["on"]:
+            return
+        if row.get_active():
+            config.set("notify_new_mail", True)
+            notify.request(app, show)
+        else:
+            show("allowed")
+
+    notify_row.connect("notify::active", on_toggle)
+    # Coming back from System Settings: the window becomes active again; look once more.
+    watch: dict = {"win": None, "id": 0}
+
+    def on_map(_w) -> None:
+        win = app.get_active_window() if hasattr(app, "get_active_window") else None
+        if win is not None and watch["win"] is None:
+            watch["win"] = win
+            watch["id"] = win.connect("notify::is-active", lambda w, _p: w.is_active() and notify.status(app, show))
+        notify.status(app, show)
+
+    def on_unmap(_w) -> None:
+        if watch["win"] is not None:
+            watch["win"].disconnect(watch["id"])
+            watch["win"], watch["id"] = None, 0
+
+    notify_row.connect("map", on_map)
+    notify_row.connect("unmap", on_unmap)
 
 
 def _link(title: str, subtitle: str, on_activate: Callable[[], None] | None) -> Adw.ActionRow:
@@ -426,7 +486,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page.add(account)
 
         sync = Adw.PreferencesGroup(title="Sync and notifications")
-        sync.add(_switch(config, "notify_new_mail", True, "Notify about new mail"))
+        _notify_rows(sync, config)
         sync.add(_switch(config, "run_in_background", False, "Keep running when the window is closed",
                          f"Syncing and notifications go on; Quit ({shortcuts.label('Ctrl+Q')}) ends it"))
         page.add(sync)

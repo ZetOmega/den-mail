@@ -83,6 +83,10 @@ class FastmailApp(Adw.Application):
             from .macos import appglue
 
             appglue.install(self)
+            if self.config.get("notify_new_mail", True):
+                from .macos import notify
+
+                notify.request(self)   # the prompt at the first start; later a no-op answer
         # Remote-controllable (gapplication action <id> set-theme "'light'") for debugging theme switches.
         theme = Gio.SimpleAction.new("set-theme", GLib.VariantType.new("s"))
         theme.connect("activate", self._set_theme)

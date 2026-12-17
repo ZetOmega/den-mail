@@ -170,3 +170,61 @@ def test_screen_lock_notification_reaches_the_gtk_main_loop(monkeypatch):
     GLib.timeout_add_seconds(8, loop.quit)
     loop.run()
     assert fired
+
+
+class _FakeCenter:
+    """UNUserNotificationCenter's two calls Preferences uses, answering at once."""
+
+    def __init__(self, status: int, grant: bool):
+        self.status, self.grant, self.requests = status, grant, 0
+
+    def requestAuthorizationWithOptions_completionHandler_(self, _options, handler):
+        self.requests += 1
+        if self.status == 0:     # the prompt: the user answers
+            self.status = 2 if self.grant else 1
+        handler(self.status == 2, None)
+
+    def getNotificationSettingsWithCompletionHandler_(self, handler):
+        status = self.status
+
+        class Settings:
+            def authorizationStatus(self):
+                return status
+
+        handler(Settings())
+
+
+@pytest.mark.parametrize(("start", "grant", "expected"), [
+    (0, True, "allowed"),       # first time: the prompt, then allowed
+    (0, False, "denied"),       # first time: the user says no
+    (1, True, "denied"),        # said no before: macOS does not ask again
+    (2, False, "allowed"),
+])
+def test_notification_permission_is_asked_and_reported(monkeypatch, start, grant, expected):
+    from gi.repository import GLib
+
+    from den_mail.macos import notify
+
+    center = _FakeCenter(start, grant)
+    monkeypatch.setattr(notify, "_center", center)   # set up already, as in Den Mail.app
+    monkeypatch.setattr(notify, "setup", lambda _app: True)
+    seen: list[str] = []
+    assert notify.request(object(), seen.append)
+    ctx = GLib.MainContext.default()
+    while not seen and ctx.iteration(False):
+        pass
+    assert seen == [expected] and center.requests == 1
+    seen.clear()
+    assert notify.status(object(), seen.append)
+    while not seen and ctx.iteration(False):
+        pass
+    assert seen == [expected]
+
+
+def test_notifications_need_the_bundle(monkeypatch):
+    from den_mail.macos import notify
+
+    monkeypatch.setattr(notify, "_center", None)
+    monkeypatch.setattr(notify, "available", lambda: False)
+    assert not notify.request(object()) and not notify.status(object(), lambda _s: None)
+    assert notify.SETTINGS_URL.endswith("id=io.github.felsenuboot.DenMail")
