@@ -1,9 +1,9 @@
 """The Assistant page of Preferences (#69): which language model, where, with what key.
 
 The provider combo says which providers can be used as things stand (a key in the
-keyring, pi installed, Ollama answering). The model combo is filled from the provider
+keyring, Ollama answering). The model combo is filled from the provider
 itself on a worker thread: Ollama's pulled models, the OpenAI-compatible and Anthropic
-model lists, or the models pi has logins for. Where a model takes an effort level, the
+model lists. Where a model takes an effort level, the
 effort combo offers the levels it takes. Every row saves as it changes; nothing waits
 for Enter, so closing the dialog keeps what was typed.
 """
@@ -145,23 +145,13 @@ def assistant_page(dialog: Adw.PreferencesDialog, config, assistant: llm.Assista
     # -- the rows follow the chosen provider
 
     def refresh() -> None:
-        s, u, m = llm.settings(config)
-        url.set_title("Server URL" if s.uses_url else "pi command")
+        s, u, _m = llm.settings(config)
         url.set_tooltip_text(f"Blank: {s.default_url}")
-        typed_model.set_tooltip_text(f"Blank: {s.default_model}" if s.default_model else "Blank: the default model of pi")
+        typed_model.set_tooltip_text(f"Blank: {s.default_model}")
         key.set_visible(s.needs_key)
         stored = bool(llm.load_key(s.key)) if s.needs_key else False
         key.set_title("API key (stored; type to replace)" if stored else "API key (kept in the keyring)")
-        if not s.uses_url:
-            target = m.partition("/")[0] if "/" in m else ""
-            if target in ("ollama", "lmstudio", "llama.cpp"):
-                where.set_subtitle(f"Through pi to {target}, which usually runs on this machine")
-                where_icon.set_from_icon_name("fm-shield-symbolic")
-            else:
-                where.set_subtitle(f"Leaves this machine through pi for {target}" if target else
-                                   "Wherever pi sends it: the default model of pi decides")
-                where_icon.set_from_icon_name("dialog-warning-symbolic")
-        elif llm.is_local(u):
+        if llm.is_local(u):
             where.set_subtitle(f"Stays on this machine: {u} is local")
             where_icon.set_from_icon_name("fm-shield-symbolic")
         else:
@@ -180,7 +170,7 @@ def assistant_page(dialog: Adw.PreferencesDialog, config, assistant: llm.Assista
         state["quiet"] = True
         try:
             ids = [""] + [mi.id for mi in models or []]
-            titles = [f"Default ({s.default_model})" if s.default_model else "Default of pi"]
+            titles = [f"Default ({s.default_model})"]
             titles += [mi.title for mi in models or []]
             if chosen and chosen not in ids:          # keep a typed or no longer listed model choosable
                 ids.append(chosen)
@@ -209,14 +199,13 @@ def assistant_page(dialog: Adw.PreferencesDialog, config, assistant: llm.Assista
             return
         spinner.set_visible(True)
         reload_btn.set_sensitive(False)
-        model.set_subtitle("Asking pi for its models…" if not s.uses_url else "Loading the models…")
+        model.set_subtitle("Loading the models…")
 
         def run():
             try:
                 found = llm.build(config).models()
                 result = (found, f"{len(found)} models from {s.title}" if found else
-                          ("pi has no models; log in to a provider with `pi` first" if not s.uses_url
-                           else f"{s.title} lists no models; type the name below"), not found)
+                          f"{s.title} lists no models; type the name below", not found)
             except llm.LLMError as e:
                 result = (None, f"Could not list the models: {e}", True)
             GLib.idle_add(done, result)

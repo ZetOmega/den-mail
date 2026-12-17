@@ -1,17 +1,14 @@
-"""The model picker (#69): model lists, effort levels, pi over RPC, and settings that stay."""
+"""The model picker (#69): model lists, effort levels, and settings that stay."""
 
 from __future__ import annotations
 
 import json
-import os
-import sys
-import textwrap
 
 import pytest
 
 from den_mail import llm
 from den_mail.config import Config
-from den_mail.llm import anthropic, ollama, openai, pi
+from den_mail.llm import anthropic, ollama, openai
 from tests.test_llm import Server
 
 
@@ -121,10 +118,20 @@ def test_switching_provider_keeps_each_providers_settings(config):
     assert reopened.get(llm.PER_PROVIDER)["openai"]["model"] == "mistral-small"
 
 
-def test_pi_ignores_a_server_url_left_from_another_provider(config):
-    config.set("assistant_provider", "pi")
-    config.set("assistant_url", "http://localhost:11434")
-    assert llm.settings(config)[1] == "pi"
+def test_a_saved_pi_choice_moves_to_the_default_provider(tmp_path):
+    """pi was a provider for a while; a config that chose it comes back on Ollama, with
+    Ollama's own remembered settings and nothing of pi left over."""
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "assistant_provider": "pi", "assistant_url": "pi", "assistant_model": "anthropic/claude-opus-5-5",
+        "assistant_effort": "minimal",
+        llm.PER_PROVIDER: {"pi": {"url": "pi"}, "ollama": {"url": "", "model": "llama3.2", "effort": ""}}}))
+    config = Config(path)
+    assert config.get("assistant_provider") == "ollama"
+    assert (config.get("assistant_url"), config.get("assistant_model"), config.get("assistant_effort")) == \
+        ("", "llama3.2", "")
+    assert "pi" not in config.get(llm.PER_PROVIDER)
+    assert llm.settings(config)[0].key == "ollama"
 
 
 def test_availability(monkeypatch):
@@ -133,119 +140,3 @@ def test_availability(monkeypatch):
     assert llm.availability(llm.PROVIDERS["openai"], "http://localhost:1234/v1")[0]
     monkeypatch.setattr(llm, "load_key", lambda _k: "k")
     assert llm.availability(llm.PROVIDERS["anthropic"]) == (True, "Key stored")
-    monkeypatch.setattr(pi, "find", lambda _c: None)
-    assert llm.availability(llm.PROVIDERS["pi"]) == (False, "Not installed")
-
-
-# ----------------------------------------------------------------------- pi
-
-FAKE_PI = textwrap.dedent('''\
-    #!{python}
-    """A stand-in for `pi --mode rpc`: answers the commands Den Mail sends."""
-    import json, os, sys
-    log = open(os.environ["FAKE_PI_LOG"], "a")
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
-    if os.environ.get("FAKE_PI_DIE"):
-        sys.stderr.write("Error: unknown option --no-prompt-templates\\n")
-        sys.exit(2)
-    state = {{"model": None, "level": None}}
-    def send(obj):
-        sys.stdout.write(json.dumps(obj) + "\\n"); sys.stdout.flush()
-    for line in sys.stdin:
-        cmd = json.loads(line)
-        log.write(line); log.flush()
-        rid, kind = cmd.get("id"), cmd["type"]
-        ok = {{"type": "response", "id": rid, "command": kind, "success": True}}
-        if kind == "get_available_models":
-            send({{**ok, "data": {{"models": [
-                {{"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "provider": "anthropic", "reasoning": True}},
-                {{"id": "gpt-4o-mini", "name": "GPT-4o mini", "provider": "openai", "reasoning": False}}]}}}})
-        elif kind == "set_model":
-            if cmd["modelId"] == "missing":
-                send({{"type": "response", "id": rid, "command": kind, "success": False,
-                      "error": "Model not found: x/missing"}})
-            else:
-                state["model"] = cmd["provider"] + "/" + cmd["modelId"]; send({{**ok, "data": {{}}}})
-        elif kind == "set_thinking_level":
-            state["level"] = cmd["level"]; send(ok)
-        elif kind == "prompt":
-            send({{**ok, "data": {{"disposition": "started"}}}})
-            send({{"type": "agent_start"}})
-            send({{"type": "agent_end", "messages": []}})
-            send({{"type": "agent_settled"}})
-        elif kind == "get_last_assistant_text":
-            send({{**ok, "data": {{"text": "summary by %s at %s" % (state["model"], state["level"])}}}})
-''')
-
-
-class FakePi(str):
-    """The script's path, with the log of what it was sent."""
-
-    def __new__(cls, path: str, log):
-        obj = super().__new__(cls, path)
-        obj.log = log
-        return obj
-
-
-@pytest.fixture
-def fake_pi(tmp_path, monkeypatch):
-    exe = tmp_path / "pi"
-    exe.write_text(FAKE_PI.format(python=sys.executable))
-    exe.chmod(0o755)
-    log = tmp_path / "pi.log"
-    monkeypatch.setenv("FAKE_PI_LOG", str(log))
-    monkeypatch.delenv("FAKE_PI_DIE", raising=False)
-    return FakePi(str(exe), log)
-
-
-def test_pi_lists_its_models_after_the_handshake(fake_pi):
-    models = pi.Pi(str(fake_pi), "").models()
-    assert [m.id for m in models] == ["anthropic/claude-opus-5-5", "openai/gpt-4o-mini"]
-    assert models[0].title == "Claude Opus 5.5 (anthropic)"
-    assert models[0].efforts == pi.EFFORT_LEVELS and models[1].efforts == ()
-    args = json.loads(fake_pi.log.read_text().splitlines()[0])
-    for flag in ("--mode", "rpc", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-context-files"):
-        assert flag in args
-
-
-def test_pi_answers_with_the_chosen_model_and_effort(fake_pi):
-    p = pi.Pi(str(fake_pi), "anthropic/claude-opus-5-5", effort="high", timeout=20)
-    assert p.complete("Summarise.", "the mail") == "summary by anthropic/claude-opus-5-5 at high"
-    args = json.loads(fake_pi.log.read_text().splitlines()[0])
-    assert args[args.index("--system-prompt") + 1] == "Summarise."
-    assert p.check() == "pi offers anthropic/claude-opus-5-5"
-
-
-def test_pi_errors_come_back_as_llm_errors(fake_pi, monkeypatch, tmp_path):
-    with pytest.raises(llm.LLMError, match="Model not found"):
-        pi.Pi(str(fake_pi), "x/missing", timeout=20).complete("s", "u")
-    with pytest.raises(llm.LLMError, match="not installed"):
-        pi.Pi(str(tmp_path / "nope"), "").models()
-    monkeypatch.setenv("FAKE_PI_DIE", "1")
-    with pytest.raises(llm.LLMError, match="unknown option"):
-        pi.Pi(str(fake_pi), "").models()
-
-
-def test_pi_is_found_beyond_a_bare_path(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    (home / ".npm-global/bin").mkdir(parents=True)
-    exe = home / ".npm-global/bin/pi"
-    exe.write_text("#!/bin/sh\n")
-    exe.chmod(0o755)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    assert pi.find("pi") == str(exe)
-    assert pi.find(str(exe)) == str(exe)
-    assert pi.find(str(home / "missing")) is None
-
-
-def test_build_makes_pi_from_the_config(config, fake_pi):
-    config.set("assistant_provider", "pi")
-    config.set("assistant_url", str(fake_pi))
-    config.set("assistant_model", "openai/gpt-4o-mini")
-    config.set("assistant_effort", "low")
-    provider = llm.build(config)
-    assert isinstance(provider, pi.Pi) and provider.effort == "low"
-    config.set("assistant_enabled", True)
-    assert "through pi" in llm.Assistant(config).describe()
-    assert os.path.basename(provider.command) == "pi"

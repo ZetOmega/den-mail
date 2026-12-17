@@ -16,14 +16,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from .. import secrets
-from . import anthropic, ollama, openai, pi
+from . import anthropic, ollama, openai
 from .errors import BudgetExceeded, LLMError, NotConfigured
 from .http import is_local_url
 from .spec import EFFORTS, ModelInfo, Provider, Spec
 
 log = logging.getLogger(__name__)
 
-PROVIDERS: dict[str, Spec] = {s.key: s for s in (ollama.SPEC, openai.SPEC, anthropic.SPEC, pi.SPEC)}
+PROVIDERS: dict[str, Spec] = {s.key: s for s in (ollama.SPEC, openai.SPEC, anthropic.SPEC)}
 DEFAULT_PROVIDER = ollama.SPEC.key
 DEFAULT_DAILY_LIMIT = 200
 KEY_ENV = "DEN_MAIL_ASSISTANT_KEY"   # overrides the keyring; for scripts and the smoke test
@@ -56,8 +56,6 @@ def settings(config) -> tuple[Spec, str, str]:
     """The chosen spec with the URL and model in force (the spec's defaults fill blanks)."""
     spec = PROVIDERS.get(str(config.get("assistant_provider") or DEFAULT_PROVIDER), PROVIDERS[DEFAULT_PROVIDER])
     url = (config.get("assistant_url") or "").strip() or spec.default_url
-    if not spec.uses_url and url.startswith(("http://", "https://")):
-        url = spec.default_url   # a server address left over from another provider
     model = (config.get("assistant_model") or "").strip() or spec.default_model
     return spec, url, model
 
@@ -90,9 +88,6 @@ def switch_provider(config, key: str) -> None:
 def availability(spec: Spec, url: str | None = None) -> tuple[bool, str]:
     """Whether the provider can be used as things stand, without a request: (usable, why).
     The server itself is not asked here; listing its models does that."""
-    if not spec.uses_url:
-        exe = pi.find(url or spec.default_url)
-        return (True, f"Found at {exe}") if exe else (False, "Not installed")
     if spec.needs_key and not is_local(url or spec.default_url):
         return (True, "Key stored") if load_key(spec.key) else (False, "No API key yet")
     return True, ("On this machine" if is_local(url or spec.default_url) else "No key needed")
@@ -128,8 +123,6 @@ def build(config, key: str | None = None) -> Provider:
     """The provider the config describes; `key` overrides the keyring (the Test button
     tries a key before it is stored). Raises NotConfigured when something is missing."""
     spec, url, model = settings(config)
-    if not spec.uses_url:
-        return spec.factory(url, model, None, effort(config))
     if not url.startswith(("http://", "https://")):
         raise NotConfigured(f"The server URL must start with http:// or https:// (it is {url!r})")
     if key is None and spec.needs_key:
@@ -182,11 +175,9 @@ class Assistant:
         """One line for Preferences and the status bar."""
         if not self.enabled:
             return "Off"
-        spec, url, model = settings(self.config)
+        _spec, url, model = settings(self.config)
         level = effort(self.config)
-        name = f"{model or 'the default model of pi'}" + (f", effort {level}" if level else "")
-        if not spec.uses_url:
-            return f"{name} through pi; {self.used_today()} of {self.limit} requests used today"
+        name = (model or "the default model") + (f", effort {level}" if level else "")
         where = "on this machine" if is_local(url) else "leaves this machine"
         return f"{name} at {url} ({where}); {self.used_today()} of {self.limit} requests used today"
 

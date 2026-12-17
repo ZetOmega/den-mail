@@ -44,8 +44,7 @@ class Spec:
 
     key: str            # in the config file
     title: str          # in the Preferences combo
-    default_url: str    # for a command-line agent (pi): the command
+    default_url: str
     default_model: str
     needs_key: bool     # a key is required unless the server is on this machine
     factory: Callable[..., Provider]   # (url, model, key, effort="")
-    uses_url: bool = True   # False: `default_url` is a command on this machine, not a web address

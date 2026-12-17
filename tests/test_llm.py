@@ -64,11 +64,9 @@ def config(tmp_path, monkeypatch):
 # ---------------------------------------------------------------- registry
 
 def test_registry_has_the_providers_with_defaults():
-    assert list(llm.PROVIDERS) == ["ollama", "openai", "anthropic", "pi"]
+    assert list(llm.PROVIDERS) == ["ollama", "openai", "anthropic"]
     for spec in llm.PROVIDERS.values():
-        if spec.uses_url:
-            assert spec.default_url.startswith("http") and spec.default_model and spec.title
-    assert llm.PROVIDERS["pi"].default_url == "pi" and not llm.PROVIDERS["pi"].needs_key
+        assert spec.default_url.startswith("http") and spec.default_model and spec.title
     assert not llm.PROVIDERS["ollama"].needs_key
     assert llm.PROVIDERS["openai"].needs_key and llm.PROVIDERS["anthropic"].needs_key
 

@@ -93,6 +93,21 @@ def database_path(account_key: str) -> Path:
     return data_dir() / f"{safe}.sqlite3"
 
 
+def _migrate(data: dict[str, Any]) -> None:
+    """Bring a config written by an older Den Mail up to date (in memory; the next save keeps it)."""
+    # pi was an assistant provider for a while and is gone: such a config falls back to the
+    # default provider with that provider's own remembered URL, model and effort.
+    saved = data.get("assistant_per_provider")
+    if isinstance(saved, dict):
+        saved.pop("pi", None)
+    if data.get("assistant_provider") == "pi":
+        default = DEFAULTS["assistant_provider"]
+        back = (saved or {}).get(default) or {}
+        data["assistant_provider"] = default
+        for name in ("url", "model", "effort"):
+            data[f"assistant_{name}"] = str(back.get(name) or "")
+
+
 class Config:
     def __init__(self, path: Path | None = None) -> None:
         """`path` overrides the config file (tests: GLib caches the user config
@@ -112,6 +127,7 @@ class Config:
             return
         if isinstance(loaded, dict):
             self._data.update(loaded)
+            _migrate(self._data)
 
     def save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
