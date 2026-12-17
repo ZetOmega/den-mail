@@ -3,20 +3,28 @@ llama.cpp's server, vLLM and most others speak `/chat/completions`."""
 
 from __future__ import annotations
 
+import re
+
 from .errors import LLMError
 from .http import is_local_url, request_json
-from .spec import Spec
+from .spec import ModelInfo, Spec
 
 MAX_TOKENS = 1024   # a summary is a few lines; this stops a runaway model
+MAX_TOKENS_REASONING = 16000   # a reasoning model spends tokens on thinking before the answer
+LIST_TIMEOUT = 20
+EFFORT_LEVELS = ("low", "medium", "high")   # `reasoning_effort`, which every reasoning model takes
+# OpenAI's reasoning models; other servers' ids say nothing, so they get no effort setting.
+REASONING_MODEL = re.compile(r"^(o\d+|gpt-5)([-.:].*)?$")
 
 
 class OpenAICompatible:
     name = "openai"
 
-    def __init__(self, url: str, model: str, key: str | None = None) -> None:
+    def __init__(self, url: str, model: str, key: str | None = None, effort: str = "") -> None:
         self.url = url.rstrip("/")
         self.model = model
         self.key = key or ""
+        self.effort = effort if effort in EFFORT_LEVELS and is_reasoning_model(model) else ""
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.key}"} if self.key else {}
@@ -28,6 +36,11 @@ class OpenAICompatible:
             "temperature": 0.2,
             "max_tokens": MAX_TOKENS,
         }
+        if self.effort:
+            # Reasoning models take no temperature and count thinking against max_completion_tokens.
+            body["reasoning_effort"] = self.effort
+            body["max_completion_tokens"] = MAX_TOKENS_REASONING
+            del body["temperature"], body["max_tokens"]
         if json_schema is not None:
             body["response_format"] = {"type": "json_schema",
                                        "json_schema": {"name": "answer", "schema": json_schema}}
@@ -49,13 +62,22 @@ class OpenAICompatible:
             raise LLMError(f"{self.model} answered nothing")
         return text
 
+    def models(self) -> list[ModelInfo]:
+        answer = request_json(f"{self.url}/models", headers=self._headers(), timeout=LIST_TIMEOUT)
+        rows = answer.get("data") if isinstance(answer, dict) else None
+        ids = sorted({str(m["id"]) for m in (rows or []) if isinstance(m, dict) and m.get("id")})
+        return [ModelInfo(i, efforts=EFFORT_LEVELS if is_reasoning_model(i) else ()) for i in ids]
+
     def check(self) -> str:
-        answer = request_json(f"{self.url}/models", headers=self._headers())
-        ids = [m.get("id", "") for m in (answer.get("data") or [])] if isinstance(answer, dict) else []
+        ids = [m.id for m in self.models()]
         if ids and self.model not in ids:
             raise LLMError(f"{self.url} lists {len(ids)} models but not {self.model}")
         return (f"{self.url} lists {self.model}" if ids else
                 f"{self.url} is reachable (it lists no models; {self.model} is not verified)")
+
+
+def is_reasoning_model(model: str) -> bool:
+    return bool(REASONING_MODEL.match(model.rsplit("/", 1)[-1].lower()))
 
 
 SPEC = Spec(key="openai", title="OpenAI-compatible", default_url="https://api.openai.com/v1",

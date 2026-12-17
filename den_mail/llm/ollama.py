@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from .errors import LLMError
 from .http import request_json
-from .spec import Spec
+from .spec import ModelInfo, Spec
+
+LIST_TIMEOUT = 10
 
 
 class Ollama:
     name = "ollama"
 
-    def __init__(self, url: str, model: str, key: str | None = None) -> None:
+    def __init__(self, url: str, model: str, key: str | None = None, effort: str = "") -> None:
         self.url = url.rstrip("/")
         self.model = model
 
@@ -30,10 +32,16 @@ class Ollama:
             raise LLMError(f"{self.model} answered nothing")
         return text
 
+    def models(self) -> list[ModelInfo]:
+        """The models pulled on the server. No effort setting: thinking stays off (#98)."""
+        answer = request_json(f"{self.url}/api/tags", timeout=LIST_TIMEOUT)
+        rows = answer.get("models") if isinstance(answer, dict) else None
+        return [ModelInfo(str(m["name"])) for m in sorted(
+            (m for m in (rows or []) if isinstance(m, dict) and m.get("name")), key=lambda m: m["name"])]
+
     def check(self) -> str:
         """Names the models the server has; the configured one must be among them."""
-        answer = request_json(f"{self.url}/api/tags")
-        names = [m.get("name", "") for m in (answer.get("models") or [])] if isinstance(answer, dict) else []
+        names = [m.id for m in self.models()]
         if not names:
             raise LLMError(f"Ollama at {self.url} has no models yet; run `ollama pull {self.model}`")
         if self.model not in names and f"{self.model}:latest" not in names:

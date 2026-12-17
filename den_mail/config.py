@@ -47,6 +47,8 @@ DEFAULTS: dict[str, Any] = {
     "assistant_provider": "ollama",  # a key of den_mail.llm.PROVIDERS
     "assistant_url": "",  # blank = the provider's default server
     "assistant_model": "",  # blank = the provider's default model
+    "assistant_effort": "",  # blank = the provider's default; else a level of den_mail.llm.EFFORTS
+    "assistant_per_provider": {},  # each provider's url/model/effort while another one is chosen
     "assistant_daily_limit": 200,  # requests per day, all features together
     "auto_summarise": "off",  # "off" | "opened" | "new": summarise what is opened, or also new mail (#115)
     "assistant_usage": {},  # {"date": ISO day, "count": n}: today's requests
