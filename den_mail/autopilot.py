@@ -16,6 +16,7 @@ Commands:
   config <key> <json>  set a preference for this run
   masked | identities | preferences | rules | cleanup   open that dialog
   preferences <general|inbox|assistant|account>   open that Preferences page
+  summary-prompt       open the summary prompt editor over the open Preferences
   sender-rule <address>   open the "Always for this sender" prompt
   screen allow|block <address>   decide a screened sender
   lock | unlock        the lock screen (unlock skips the prompt)
@@ -147,6 +148,11 @@ def _run(app, steps: list[str]) -> bool:
             win.sender_rule(arg.strip())
         elif cmd == "preferences" and win and arg.strip():
             win.show_preferences(arg.strip())
+        elif cmd == "summary-prompt" and win:
+            from .ui.assistant import edit_summary_prompt
+
+            prefs = getattr(win, "preferences_dialog", None)
+            edit_summary_prompt(prefs if prefs is not None and prefs.get_parent() else win, app.config)
         elif cmd in ("masked", "identities", "preferences", "rules", "cleanup") and win:
             win.lookup_action(cmd).activate(None)
         elif cmd == "resize" and win:

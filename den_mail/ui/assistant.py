@@ -87,6 +87,12 @@ def assistant_page(dialog: Adw.PreferencesDialog, config, assistant: llm.Assista
     auto.connect("notify::selected", lambda r, _p: config.set("auto_summarise", AUTO_MODES[r.get_selected()]))
     group.add(auto)
 
+    prompt_row = Adw.ActionRow(title="Summary prompt", activatable=True)
+    prompt_row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+    prompt_row.connect("activated", lambda _r: edit_summary_prompt(dialog, config, prompt_row))
+    _show_prompt_state(prompt_row, config)
+    group.add(prompt_row)
+
     limit = Adw.SpinRow.new_with_range(*LIMIT_RANGE)
     limit.set_title("Requests per day")
     limit.set_subtitle("All features together; the status bar counts them")
@@ -385,6 +391,64 @@ def assistant_page(dialog: Adw.PreferencesDialog, config, assistant: llm.Assista
     return page
 
 
+def _show_prompt_state(row: Adw.ActionRow, config) -> None:
+    from .. import summaries
+
+    row.set_subtitle("Your own" if summaries.custom_prompt(config) else "Built in")
+
+
+def edit_summary_prompt(parent: Gtk.Widget, config, row: Adw.ActionRow | None = None) -> Adw.AlertDialog:
+    """A multi-line editor for the conversation summary prompt, with Save and Reset to
+    default. The conversation is sent apart from it, so any wording works; an empty or
+    overlong prompt is refused with the reason under the text."""
+    from .. import summaries
+
+    buffer = Gtk.TextBuffer()
+    buffer.set_text(summaries.thread_system(config))
+    view = Gtk.TextView(buffer=buffer, wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=8, bottom_margin=8,
+                        left_margin=8, right_margin=8, accepts_tab=False)
+    view.update_property([Gtk.AccessibleProperty.LABEL], ["Summary prompt"])
+    scroller = Gtk.ScrolledWindow(child=view, min_content_height=220, min_content_width=420,
+                                  hscrollbar_policy=Gtk.PolicyType.NEVER)
+    scroller.add_css_class("card")
+    problem = Gtk.Label(xalign=0, wrap=True, visible=False, css_classes=["error", "caption"])
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    box.append(scroller)
+    box.append(problem)
+
+    dlg = Adw.AlertDialog(heading="Summary prompt", body=(
+        "Tells the model how to summarise a conversation. The messages are sent after it "
+        "on their own, so it needs no placeholders. Summaries made with another prompt "
+        "are made again when asked for."))
+    dlg.set_extra_child(box)
+    dlg.add_response("cancel", "Cancel")
+    dlg.add_response("reset", "Reset to Default")
+    dlg.add_response("save", "Save")
+    dlg.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+    dlg.set_close_response("cancel")
+    dlg.set_prefer_wide_layout(True)
+
+    def text() -> str:
+        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+
+    def on_response(_d, response: str) -> None:
+        if response == "reset":
+            config.set(summaries.PROMPT_KEY, "")
+        elif response == "save" and (message := summaries.save_prompt(config, text())):
+            problem.set_label(message)
+            problem.set_visible(True)
+            dlg.present(parent)   # keep the text and say why, rather than closing
+            view.grab_focus()
+            return
+        if row is not None:
+            _show_prompt_state(row, config)
+
+    buffer.connect("changed", lambda _b: problem.set_visible(False))
+    dlg.connect("response", on_response)
+    dlg.present(parent)
+    return dlg
+
+
 def _remembered_url(config, provider_key: str) -> str:
     saved = (config.get(llm.PER_PROVIDER) or {}).get(provider_key) or {}
     return str(saved.get("url") or "")
@@ -421,4 +485,4 @@ def _provider_factory(keys: list[str], avail: dict, labels: dict) -> Gtk.SignalL
     return factory
 
 
-__all__ = ["assistant_page", "effort_choices"]
+__all__ = ["assistant_page", "edit_summary_prompt", "effort_choices"]

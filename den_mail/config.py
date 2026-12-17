@@ -51,6 +51,7 @@ DEFAULTS: dict[str, Any] = {
     "assistant_per_provider": {},  # each provider's url/model/effort while another one is chosen
     "assistant_daily_limit": 200,  # requests per day, all features together
     "auto_summarise": "off",  # "off" | "opened" | "new": summarise what is opened, or also new mail (#115)
+    "summary_prompt": "",  # the conversation summary prompt; blank = the built-in one (summaries.THREAD_SYSTEM)
     "assistant_usage": {},  # {"date": ISO day, "count": n}: today's requests
     "window": {"width": 1400, "height": 900, "maximized": False},
     "signature_position": "below",

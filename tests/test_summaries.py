@@ -162,3 +162,58 @@ def test_worth_summarising_skips_short_single_messages():
 @pytest.mark.parametrize("ids", [["a"], ["a", "b"]])
 def test_fingerprint_is_the_id_list(ids):
     assert summaries.fingerprint(ids) == ",".join(ids)
+
+
+# ------------------------------------------------------------ custom prompt
+
+class DictConfig(dict):
+    def set(self, key, value):
+        self[key] = value
+
+
+def test_check_prompt_refuses_empty_and_overlong_text():
+    assert summaries.check_prompt("Summarise in one line.") == ""
+    assert "empty" in summaries.check_prompt("  \n ")
+    assert str(summaries.PROMPT_MAX) in summaries.check_prompt("x" * (summaries.PROMPT_MAX + 1))
+
+
+def test_save_prompt_keeps_custom_text_and_stores_the_default_as_blank():
+    config = DictConfig()
+    assert summaries.thread_system(config) == summaries.THREAD_SYSTEM
+    assert summaries.save_prompt(config, "  Summarise in one line.\n") == ""
+    assert config[summaries.PROMPT_KEY] == "Summarise in one line."
+    assert summaries.thread_system(config) == "Summarise in one line."
+    assert summaries.save_prompt(config, "") and config[summaries.PROMPT_KEY] == "Summarise in one line."
+    assert summaries.save_prompt(config, summaries.THREAD_SYSTEM) == "" and config[summaries.PROMPT_KEY] == ""
+    # A broken value in the config file falls back to the built-in prompt.
+    config[summaries.PROMPT_KEY] = "x" * (summaries.PROMPT_MAX + 5)
+    assert summaries.thread_system(config) == summaries.THREAD_SYSTEM
+
+
+def test_fingerprint_carries_a_custom_prompt_only():
+    assert summaries.fingerprint(["a", "b"], "") == "a,b"
+    one, two = summaries.fingerprint(["a"], "One line."), summaries.fingerprint(["a"], "Two lines.")
+    assert one.startswith("a|prompt:") and one != two
+
+
+def test_thread_summary_uses_the_custom_prompt_and_its_own_cache(db):  # noqa: F811
+    db.upsert_emails([email("e1", "Plan", "anna@example.com", "Anna", thread="T1")])
+    db.set_email_body(body("e1", text="Does Tuesday work?"))
+    assistant = FakeAssistant("Built-in summary.")
+    assistant.config = DictConfig()
+    s, _ = make(db, assistant)
+    got, errors = [], []
+    s.thread("T1", got.append, errors.append)
+    assert assistant.calls[-1][0] == summaries.THREAD_SYSTEM and s.cached_thread("T1")
+    # Another prompt: the summary cached with the built-in one is not current any more.
+    summaries.save_prompt(assistant.config, "Answer in one line, in English.")
+    assert s.cached_thread("T1") is None
+    assistant.answer = "Custom summary."
+    s.thread("T1", got.append, errors.append)
+    assert assistant.calls[-1][0] == "Answer in one line, in English." and "Does Tuesday work?" in assistant.calls[-1][1]
+    assert s.cached_thread("T1").text == "Custom summary." and len(assistant.calls) == 2
+    s.thread("T1", got.append, errors.append)
+    assert len(assistant.calls) == 2 and got[-1].cached
+    # Back to the default: the custom one is stale too.
+    assistant.config[summaries.PROMPT_KEY] = ""
+    assert s.cached_thread("T1") is None and not errors

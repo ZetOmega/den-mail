@@ -8,6 +8,7 @@ text, newest messages first, so a long thread still fits a small model.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 from collections.abc import Callable
@@ -35,6 +36,42 @@ SENDER_SYSTEM = (
     "the reader can decide without opening it whether mail from this sender is worth keeping. Say what it "
     "offers or announces; no preamble, no quotation marks."
 )
+
+PROMPT_KEY = "summary_prompt"   # the config key of a custom conversation prompt; blank = THREAD_SYSTEM
+PROMPT_MAX = 4000               # characters; the prompt is sent with every summary
+
+
+def check_prompt(text: str) -> str:
+    """Why a custom prompt cannot be used, or "" when it can. The conversation itself is
+    sent apart from the prompt and the answer is shown as it comes, so there is no
+    placeholder or format to keep; the prompt only has to say something, briefly."""
+    text = (text or "").strip()
+    if not text:
+        return "The prompt is empty; use Reset to default to go back to the built-in one"
+    if len(text) > PROMPT_MAX:
+        return f"The prompt is {len(text)} characters long; at most {PROMPT_MAX} are sent"
+    return ""
+
+
+def custom_prompt(config) -> str:
+    """The user's own conversation prompt, or "" for the built-in one (also when the saved
+    one is unusable, so a broken config cannot break summaries)."""
+    text = str((config.get(PROMPT_KEY) if config is not None else "") or "").strip()
+    return "" if not text or text == THREAD_SYSTEM or check_prompt(text) else text
+
+
+def thread_system(config) -> str:
+    return custom_prompt(config) or THREAD_SYSTEM
+
+
+def save_prompt(config, text: str) -> str:
+    """Keep `text` as the conversation prompt; the built-in text is saved as blank. Returns
+    the problem from check_prompt, and saves nothing then."""
+    text = (text or "").strip()
+    problem = check_prompt(text)
+    if not problem:
+        config.set(PROMPT_KEY, "" if text == THREAD_SYSTEM else text)
+    return problem
 
 
 @dataclass(frozen=True)
@@ -90,8 +127,14 @@ def sender_prompt(email: dict, body: dict | None) -> str:
     return f"From: {_who(email)}\nSubject: {email.get('subject') or '(no subject)'}\n\n{text[:MAX_CHARS // 2]}"
 
 
-def fingerprint(ids: list[str]) -> str:
-    return ",".join(ids)
+def fingerprint(ids: list[str], prompt: str = "") -> str:
+    """What a cached summary covers: its message ids, and a custom prompt's hash, so a
+    summary made with another prompt is not taken for a current one. The built-in prompt
+    adds nothing, which keeps the summaries cached before prompts could be changed."""
+    fp = ",".join(ids)
+    if prompt:
+        fp += "|prompt:" + hashlib.sha256(prompt.encode()).hexdigest()[:12]
+    return fp
 
 
 AUTO_MIN_MESSAGES = 2      # a thread this long is worth an automatic summary (#115) ...
@@ -131,7 +174,7 @@ class Summariser:
 
     def cached_thread(self, thread_id: str) -> Summary | None:
         ids = self.db.thread_email_ids(thread_id)
-        return self._cached(f"thread:{thread_id}", fingerprint(ids))
+        return self._cached(f"thread:{thread_id}", fingerprint(ids, self._custom_prompt()))
 
     def cached_sender(self, address: str) -> Summary | None:
         email = self._newest_of(address)
@@ -152,14 +195,15 @@ class Summariser:
             on_error("Nothing to summarise")
             return
         ids = [e["id"] for e in emails]
-        key, fp = f"thread:{thread_id}", fingerprint(ids)
+        custom = self._custom_prompt()
+        key, fp = f"thread:{thread_id}", fingerprint(ids, custom)
         if not force and (hit := self._cached(key, fp)):
             on_done(hit)
             return
 
         def work() -> None:
             bodies = {e["id"]: self.engine.fetch_body_now(e["id"]) for e in emails}
-            self._ask(key, fp, THREAD_SYSTEM, thread_prompt(emails, bodies), on_done, on_error)
+            self._ask(key, fp, custom or THREAD_SYSTEM, thread_prompt(emails, bodies), on_done, on_error)
 
         self._spawn(work)
 
@@ -181,6 +225,9 @@ class Summariser:
         self._spawn(work)
 
     # -- plumbing
+
+    def _custom_prompt(self) -> str:
+        return custom_prompt(getattr(self.assistant, "config", None))
 
     def _newest_of(self, address: str) -> dict | None:
         from . import senders
