@@ -12,26 +12,32 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 
 import gi
 
-gi.require_version("Secret", "1")
-from gi.repository import Secret
-
 log = logging.getLogger(__name__)
+
+if sys.platform == "darwin":
+    # No Secret Service on macOS: the public functions at the end of this module come from
+    # the login Keychain instead (den_mail/macos/keychain.py).
+    Secret = None
+else:
+    gi.require_version("Secret", "1")
+    from gi.repository import Secret
 
 SCHEMA = Secret.Schema.new(
     "io.github.felsenuboot.DenMail",
     Secret.SchemaFlags.NONE,
     {"app": Secret.SchemaAttributeType.STRING, "account": Secret.SchemaAttributeType.STRING},
-)
+) if Secret else None
 _ATTRS_BASE = {"app": "den-mail"}
 # Schema used before the app was renamed; tokens found there are moved over.
 LEGACY_SCHEMA = Secret.Schema.new(
     "io.github.felsenuboot.FastmailGtk",
     Secret.SchemaFlags.NONE,
     {"app": Secret.SchemaAttributeType.STRING, "account": Secret.SchemaAttributeType.STRING},
-)
+) if Secret else None
 _LEGACY_ATTRS_BASE = {"app": "fastmail-gtk"}
 LOGIN_COLLECTION = "login"
 
@@ -134,3 +140,14 @@ def clear_token(account: str = "default") -> None:
         Secret.password_clear_sync(SCHEMA, _attrs(account), None)
     except Exception as e:  # noqa: BLE001
         log.warning("secret clear failed: %s", e)
+
+
+if sys.platform == "darwin":
+    from .macos.keychain import (  # noqa: F401 - re-exported: the Keychain replaces the Secret Service versions
+        clear_secret,
+        clear_token,
+        load_secret,
+        load_token,
+        store_secret,
+        store_token,
+    )

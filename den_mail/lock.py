@@ -17,13 +17,21 @@ import hashlib
 import logging
 import os
 import secrets
+import sys
 import threading
 from collections.abc import Callable
 
 import gi
+from gi.repository import Gio, GLib
 
-gi.require_version("Secret", "1")
-from gi.repository import Gio, GLib, Secret
+IS_MACOS = sys.platform == "darwin"
+if IS_MACOS:
+    # macOS: LocalAuthentication is the system prompt, the screen-lock notifications the
+    # session watch (den_mail/macos/session.py); there is no Secret Service for the keyring.
+    Secret = None
+else:
+    gi.require_version("Secret", "1")
+    from gi.repository import Secret
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +95,8 @@ def check_passphrase(passphrase: str, stored: str | None) -> bool:
 
 
 def policy_installed(policy_dir: str = POLICY_DIR) -> bool:
+    if IS_MACOS and policy_dir == POLICY_DIR:
+        return True  # LocalAuthentication needs no policy file
     return os.path.exists(os.path.join(policy_dir, "io.github.felsenuboot.DenMail.policy"))
 
 
@@ -94,6 +104,12 @@ def polkit_check(on_result: Callable[[bool, str | None], None], action_id: str =
     """Ask polkit to authenticate the current user for `action_id` through the session's
     agent; `on_result(authorized, error)` on the main loop.  Interactive, so the call
     waits as long as the prompt is open."""
+    if IS_MACOS:
+        from .macos import session
+
+        session.authenticate(on_result)
+        return
+
     def call() -> None:
         try:
             bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
@@ -120,6 +136,8 @@ def _service() -> Secret.Service:
     """The Secret Service proxy with its collections loaded. Raises GLib.Error when no
     daemon owns the name: the proxy alone comes up fine without one, and loading the
     collections then trips a libsecret assertion, so the owner is checked first."""
+    if Secret is None:
+        raise GLib.Error("no Secret Service on this system")
     service = Secret.Service.get_sync(Secret.ServiceFlags.NONE, None)
     if not service.get_name_owner():
         raise GLib.Error("no Secret Service is running")
@@ -197,7 +215,12 @@ def keyring_unlock(on_result: Callable[[bool, str | None], None]) -> None:
 def watch_session_lock(on_lock: Callable[[], None]) -> list[int]:
     """Call `on_lock` when the desktop session locks: login1's Lock signal on the system
     bus, or the screensaver reporting itself active on the session bus.  Returns the
-    subscription ids (bus, id) for unsubscribing; either bus may be missing."""
+    subscription ids (bus, id) for unsubscribing; either bus may be missing.  On macOS:
+    the screen locking, the screen saver starting, a user switch or sleep."""
+    if IS_MACOS:
+        from .macos import session
+
+        return session.watch_screen_lock(on_lock)
     subs: list[int] = []
     try:
         system = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)

@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import sys
+
+import pytest
+
 from den_mail import secrets
+
+# The Secret Service path; on macOS the Keychain takes its place (tests/test_macos.py).
+pytestmark = pytest.mark.skipif(sys.platform == "darwin", reason="no Secret Service on macOS")
 
 
 def test_store_prefers_the_login_keyring(monkeypatch):

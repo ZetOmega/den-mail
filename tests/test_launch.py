@@ -1,6 +1,9 @@
 """Pure helpers behind the "open links and attachments" preference."""
 
+import sys
+
 import gi
+import pytest
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
@@ -33,6 +36,7 @@ def test_new_window_argv_unknown_apps_and_garbage():
     assert new_window_argv("firefox 'unterminated %u", URL) is None
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="GLib cannot launch a command line on macOS")
 def test_commandline_survives_glib_field_code_expansion(tmp_path):
     """GLib treats the command line as an Exec entry; '%20' must reach the browser intact."""
     import time
