@@ -10,6 +10,21 @@ EFFORTS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")   # every 
 
 
 @dataclass(frozen=True)
+class Image:
+    """A picture for a model that sees them: its media type (image/jpeg, image/png, image/gif
+    or image/webp) and its bytes, already scaled to a size the providers take."""
+
+    media_type: str
+    data: bytes
+
+    @property
+    def base64(self) -> str:
+        import base64
+
+        return base64.b64encode(self.data).decode("ascii")
+
+
+@dataclass(frozen=True)
 class ModelInfo:
     """One entry of a provider's model list, as Preferences offers it."""
 
@@ -28,8 +43,13 @@ class Provider(Protocol):
 
     name: str
 
-    def complete(self, system: str, user: str, json_schema: dict | None = None) -> str:
-        """The model's answer as text; LLMError when the server could not or would not."""
+    def complete(self, system: str, user: str, json_schema: dict | None = None,
+                 images: list[Image] | None = None) -> str:
+        """The model's answer as text; LLMError when the server could not or would not.
+        `images` go with the user text; pass them only when `sees_images()` said yes."""
+
+    def sees_images(self) -> bool:
+        """Whether the configured model takes images; False when that cannot be told."""
 
     def check(self) -> str:
         """Reach the server without spending a request; a one-line verdict or LLMError."""

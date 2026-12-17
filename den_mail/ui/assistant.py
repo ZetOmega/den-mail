@@ -99,7 +99,7 @@ def assistant_page(dialog: Adw.PreferencesDialog, config, assistant: llm.Assista
     limit.set_value(assistant.limit)
     group.add(advanced_row(limit))
 
-    where = Adw.ActionRow(title="Where the mail text goes")
+    where = Adw.ActionRow(title="Where the mail text and attachments go")
     where_icon = Gtk.Image()
     where.add_prefix(where_icon)
     group.add(where)
@@ -158,10 +158,10 @@ def assistant_page(dialog: Adw.PreferencesDialog, config, assistant: llm.Assista
         stored = bool(llm.load_key(s.key)) if s.needs_key else False
         key.set_title("API key (stored; type to replace)" if stored else "API key (kept in the keyring)")
         if llm.is_local(u):
-            where.set_subtitle(f"Stays on this machine: {u} is local")
+            where.set_subtitle(f"Mail text and attachments stay on this machine: {u} is local")
             where_icon.set_from_icon_name("fm-shield-symbolic")
         else:
-            where.set_subtitle(f"Leaves this machine for {host_of(u)}")
+            where.set_subtitle(f"Mail text and attachments leave this machine for {host_of(u)}")
             where_icon.set_from_icon_name("dialog-warning-symbolic")
         usage.set_subtitle(assistant.describe())
         provider.set_subtitle(avail.get(s.key, (False, ""))[1])

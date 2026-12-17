@@ -40,7 +40,7 @@ TIPS: tuple[Tip, ...] = (
     Tip("Let a language model read the long thread",
         "With an assistant set up, the sparkle in the conversation header sums a thread up in a few lines, and "
         "Clean up shows a one-line description of a sender's newest message. Ollama on this machine keeps "
-        "the mail text local; other providers plug in.",
+        "the mail text and attachments local; other providers plug in.",
         "win.preferences-assistant", "Assistant preferences"),
     Tip("Keyboard first",
         "j and k move, e archives, # deletes, r replies, s flags, l labels, v moves, / searches, g then i goes "

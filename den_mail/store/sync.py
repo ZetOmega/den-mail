@@ -1038,6 +1038,25 @@ class SyncEngine(GObject.Object):
 
         self._pool.submit(work)
 
+    def fetch_blob_now(self, blob_id: str, name: str, content_type: str | None) -> Path | None:
+        """The attachment's file in the cache, downloaded first when missing; for callers on
+        their own thread (summaries read attachments). None when it cannot be had."""
+        path = self.blob_path(blob_id, name)
+        if path.exists():
+            return path
+        if self.client is None:
+            return None
+        try:
+            data = self.client.download(blob_id, name, content_type)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(f"{path.suffix}.{threading.get_ident()}.part")   # another thread may fetch it too
+            tmp.write_bytes(data)
+            tmp.replace(path)
+        except (JMAPError, OSError) as e:
+            log.warning("download %s failed: %s", blob_id, e)
+            return None
+        return path
+
     def fetch_email_headers(self, email_id: str, properties: list[str], on_done: Callable[[dict], None],
                             on_error: Callable[[str], None] | None = None) -> None:
         """Fetch a few header properties for one message (for bodies cached by older versions)."""

@@ -6,7 +6,7 @@ import json
 
 from .errors import LLMError
 from .http import request_json
-from .spec import ModelInfo, Spec
+from .spec import Image, ModelInfo, Spec
 
 API_VERSION = "2023-06-01"
 LIST_TIMEOUT = 20
@@ -27,7 +27,13 @@ class Anthropic:
     def _headers(self) -> dict:
         return {"x-api-key": self.key, "anthropic-version": API_VERSION}
 
-    def complete(self, system: str, user: str, json_schema: dict | None = None) -> str:
+    def sees_images(self) -> bool:
+        """Every Claude model from Claude 3 on reads images; Claude 2 and Instant did not."""
+        model = self.model.lower()
+        return model.startswith("claude") and not model.startswith(("claude-2", "claude-instant"))
+
+    def complete(self, system: str, user: str, json_schema: dict | None = None,
+                 images: list[Image] | None = None) -> str:
         if json_schema is not None:
             system += ("\n\nAnswer with a single JSON object matching this schema and nothing else:\n"
                        + json.dumps(json_schema))
@@ -36,7 +42,7 @@ class Anthropic:
             "max_tokens": MAX_TOKENS,
             "temperature": 0.2,
             "system": system,
-            "messages": [{"role": "user", "content": user}],
+            "messages": [{"role": "user", "content": _content(user, images)}],
         }
         if self.effort:
             # Effort steers how much the model thinks; such models refuse a sampling temperature.
@@ -61,6 +67,13 @@ class Anthropic:
         if ids and self.model not in ids:
             raise LLMError(f"Anthropic lists {len(ids)} models but not {self.model}")
         return f"Anthropic lists {self.model}" if ids else "Anthropic is reachable"
+
+
+def _content(user: str, images: list[Image] | None):
+    if not images:
+        return user
+    return [*({"type": "image", "source": {"type": "base64", "media_type": i.media_type, "data": i.base64}}
+              for i in images), {"type": "text", "text": user}]
 
 
 def _efforts(model: dict) -> tuple[str, ...]:

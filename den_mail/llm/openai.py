@@ -7,7 +7,7 @@ import re
 
 from .errors import LLMError
 from .http import is_local_url, request_json
-from .spec import ModelInfo, Spec
+from .spec import Image, ModelInfo, Spec
 
 MAX_TOKENS = 1024   # a summary is a few lines; this stops a runaway model
 MAX_TOKENS_REASONING = 16000   # a reasoning model spends tokens on thinking before the answer
@@ -15,6 +15,12 @@ LIST_TIMEOUT = 20
 EFFORT_LEVELS = ("low", "medium", "high")   # `reasoning_effort`, which every reasoning model takes
 # OpenAI's reasoning models; other servers' ids say nothing, so they get no effort setting.
 REASONING_MODEL = re.compile(r"^(o\d+|gpt-5)([-.:].*)?$")
+# Models known to read images. OpenAI's own, and the open families other servers carry; an id
+# that says nothing is taken to be text-only, so a text model never gets a request it refuses.
+VISION_MODEL = re.compile(
+    r"(^|[/:_-])(gpt-4o|chatgpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-5|o1(?!-mini)|o3|o4|claude|gemini|pixtral|"
+    r"llava|bakllava|moondream|minicpm-v|gemma-?3|llama-?4|llama-?3\.2-(11|90)b-vision)"
+    r"|vision|[-_.]vl\b|[-_.]vl[-_.:0-9]|qwen\d?(\.\d)?-?vl|mistral-small-3\.[12]|mistral-medium-3")
 
 
 class OpenAICompatible:
@@ -29,10 +35,19 @@ class OpenAICompatible:
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.key}"} if self.key else {}
 
-    def complete(self, system: str, user: str, json_schema: dict | None = None) -> str:
+    def sees_images(self) -> bool:
+        return is_vision_model(self.model)
+
+    def complete(self, system: str, user: str, json_schema: dict | None = None,
+                 images: list[Image] | None = None) -> str:
+        content: str | list = user
+        if images:
+            content = [{"type": "text", "text": user},
+                       *({"type": "image_url", "image_url": {"url": f"data:{i.media_type};base64,{i.base64}"}}
+                         for i in images)]
         body: dict = {
             "model": self.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
             "temperature": 0.2,
             "max_tokens": MAX_TOKENS,
         }
@@ -74,6 +89,10 @@ class OpenAICompatible:
             raise LLMError(f"{self.url} lists {len(ids)} models but not {self.model}")
         return (f"{self.url} lists {self.model}" if ids else
                 f"{self.url} is reachable (it lists no models; {self.model} is not verified)")
+
+
+def is_vision_model(model: str) -> bool:
+    return bool(VISION_MODEL.search(model.lower()))
 
 
 def is_reasoning_model(model: str) -> bool:

@@ -19,7 +19,7 @@ from .. import secrets
 from . import anthropic, ollama, openai
 from .errors import BudgetExceeded, LLMError, NotConfigured
 from .http import is_local_url
-from .spec import EFFORTS, ModelInfo, Provider, Spec
+from .spec import EFFORTS, Image, ModelInfo, Provider, Spec
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ __all__ = [
     "PROVIDERS",
     "Assistant",
     "BudgetExceeded",
+    "Image",
     "LLMError",
     "ModelInfo",
     "NotConfigured",
@@ -207,14 +208,27 @@ class Assistant:
                 self._built_for = signature
             return self._provider
 
-    def ask(self, system: str, user: str, json_schema: dict | None = None) -> str:
+    def sees_images(self) -> bool:
+        """Whether the configured model reads images. May ask the server (Ollama), so call it
+        from a worker thread; anything that goes wrong means no."""
+        try:
+            check = getattr(self.provider(), "sees_images", None)
+            return bool(check()) if check else False
+        except Exception as e:  # noqa: BLE001 - a provider that cannot tell does not see
+            log.info("could not tell whether the model reads images: %s", e)
+            return False
+
+    def ask(self, system: str, user: str, json_schema: dict | None = None,
+            images: list[Image] | None = None) -> str:
         if not self.enabled:
             raise NotConfigured("The assistant is off; turn it on in Preferences → Assistant")
         if self.used_today() >= self.limit:
             raise BudgetExceeded(f"Today's {self.limit} assistant requests are used up; raise the limit in "
                                  "Preferences → Assistant or wait for tomorrow")
         try:
-            text = self.provider().complete(system, user, json_schema)
+            provider = self.provider()
+            text = (provider.complete(system, user, json_schema, images=images) if images
+                    else provider.complete(system, user, json_schema))
         except LLMError as e:
             self.last_error = str(e)
             self._notify()

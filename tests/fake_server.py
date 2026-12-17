@@ -368,6 +368,22 @@ class FakeData:
                                mailboxes=[inbox, work, projects] if k == 2 else [archive, work, projects],
                                keywords={"$seen": k < 2}, when=t - timedelta(days=2, hours=-k * 4), thread=gh_thread)
             gh_thread = e["threadId"]
+        # A conversation with a PDF and a photo, for summaries that read attachments (in Work only,
+        # so the inbox the screenshots use stays as it was)
+        from .samples import png, text_pdf
+        agenda = text_pdf(["Team offsite, 14-15 January 2027", "Venue: Lakeside Lodge, Seeweg 3, Starnberg",
+                           "Budget: EUR 4,800 for 12 people (rooms, meals, boat)",
+                           "Day 1: roadmap 2027, hiring plan", "Day 2: hike, retrospective",
+                           "Please confirm by 20 December 2026"])
+        first = self.add_email(frm=people[0], to=[me], cc=[people[1]], subject="Offsite in January",
+                               text="Hi Felix,\n\nthe agenda for the offsite is attached, and a photo of the venue. "
+                                    "Could you check the budget before Friday?\n\nAnna",
+                               mailboxes=[archive, work], keywords={"$seen": True}, when=t - timedelta(hours=4),
+                               attachments=[("offsite-agenda.pdf", "application/pdf", agenda),
+                                            ("venue.png", "image/png", png(960, 640, (60, 130, 90)))])
+        self.add_email(frm=people[1], to=[people[0]], cc=[me], subject="Re: Offsite in January",
+                       text="Looks great. I can drive the second car.\n\nBen", mailboxes=[archive, work],
+                       keywords={}, when=t - timedelta(hours=2), thread=first["threadId"])
         # Assorted inbox mail
         subjects = ["Invoice 2026-08 for hosting", "Photos from the weekend", "Re: dentist appointment",
                     "Your package is on its way", "Security alert: new sign-in", "Lunch tomorrow?",
