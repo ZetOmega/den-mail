@@ -332,7 +332,11 @@ class MacWebView(Gtk.Widget):
         self._dragged = False
         self._rules_on = False
 
-        self._web = _NativeView.alloc().initWithFrame_configuration_(((0, 0), (100, 100)), _get_configuration())
+        # Its own content controller: the remote-content rules are per message, and a copied
+        # configuration would otherwise share the controller with every other view.
+        conf = _get_configuration().copy()
+        conf.setUserContentController_(WebKit.WKUserContentController.alloc().init())
+        self._web = _NativeView.alloc().initWithFrame_configuration_(((0, 0), (100, 100)), conf)
         self._delegate = _Delegate.alloc().initWithOwner_(self)
         self._web.setNavigationDelegate_(self._delegate)
         self._web.setUIDelegate_(self._delegate)
@@ -502,7 +506,7 @@ class MacWebView(Gtk.Widget):
 
     def _occluders(self, root: Gtk.Widget) -> list[tuple[float, float, float, float]]:
         """Toasts above this view: GTK draws them into the window, under any subview."""
-        import gi.repository.Adw as Adw
+        from gi.repository import Adw
 
         rects = []
         w = self.get_parent()

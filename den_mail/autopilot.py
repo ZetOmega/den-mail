@@ -32,6 +32,7 @@ Commands:
   state                log panes, focus, search text and the selected conversations
   row-pos <mailbox>    log where that sidebar row is, in window coordinates
   trace-keys           log each key press as it passes the focused widget's ancestors
+  allow-remote         load remote content in every shown message, as the banner's Load does
   screenshot <path>    save the newest window as a PNG, HTML bodies included (no screen capture needed)
   quit                 exit the application
 """
@@ -173,6 +174,10 @@ def _run(app, steps: list[str]) -> bool:
                 item = item.threads[0]   # a sender row: use its first thread
             if item is not None:
                 win._on_thread_context_menu(item, 200, 80 + idx * 73)
+        elif cmd == "allow-remote" and win:
+            for card in win.conversation.cards.values():
+                if card.body.has_remote:
+                    card._on_allow_remote()
         elif cmd == "screenshot" and win:
             _screenshot(_newest_window(app) or win, arg.strip() or "den-mail.png")
         elif cmd == "maximize" and win:
