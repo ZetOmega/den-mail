@@ -639,6 +639,7 @@ class MacWebView(Gtk.Widget):
     # ---------------------------------------------------------------- input
 
     def _on_pressed(self, gesture, n_press, x, y) -> None:
+        log.debug("pressed %s %s %s", n_press, x, y)
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # the card behind must not toggle
         self.grab_focus()
         self._drag_from = (x, y)
@@ -652,6 +653,7 @@ class MacWebView(Gtk.Widget):
         self._eval(_JS_SELECT_EXTEND % (self._drag_from[0] + dx, self._drag_from[1] + dy))
 
     def _on_released(self, _gesture, n_press, x, y) -> None:
+        log.debug("released %s %s %s dragged=%s", n_press, x, y, self._dragged)
         if self._dragged or n_press != 1:
             return
 

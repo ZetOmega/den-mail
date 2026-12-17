@@ -86,7 +86,7 @@ def _render(html: str, allow_remote: bool, script: str):
     win.present()
 
     def finished():
-        GLib.timeout_add(500, lambda: (view.evaluate(script, lambda v: (result.setdefault("v", v), loop.quit())),
+        GLib.timeout_add(1200, lambda: (view.evaluate(script, lambda v: (result.setdefault("v", v), loop.quit())),
                                        False)[1])
 
     view._on_load_finished = finished
@@ -123,3 +123,20 @@ def test_page_scripts_do_not_run():
     value, _view = _render("<body><script>document.body.dataset.ran = 'yes'</script></body>", False,
                            "document.body.dataset.ran || 'no'")
     assert value == "no"
+
+
+def test_selection_and_links_through_the_placeholder():
+    """GTK delivers the clicks; the placeholder selects text and finds links in the page."""
+    from den_mail.macos import webview
+
+    html = ('<body style="margin:0;font:16px/20px sans-serif"><p style="margin:0">alpha beta gamma</p>'
+            '<p style="margin:0"><a href="https://example.com/x">a link</a></p></body>')
+    js = "(" + (webview._JS_SELECT_START % (60, 10, 2)) + ", window.getSelection().toString())"
+    value, _view = _render(html, False, js)
+    assert str(value).strip() == "beta"
+    js = "(" + (webview._JS_SELECT_START % (1, 10, 1)) + ", " + (webview._JS_SELECT_EXTEND % (300, 10)) \
+        + ", window.getSelection().toString())"
+    value, _view = _render(html, False, js)
+    assert str(value).strip() == "alpha beta gamma"
+    value, _view = _render(html, False, webview._JS_LINK_AT % (10, 30))
+    assert '"href": "https://example.com/x"'.replace(": ", ":") in str(value)

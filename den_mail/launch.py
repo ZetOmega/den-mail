@@ -15,6 +15,7 @@ along, and GNOME/KDE honour it by default; Hyprland needs
 from __future__ import annotations
 
 import logging
+import os
 import shlex
 from collections.abc import Callable
 from pathlib import Path
@@ -125,6 +126,9 @@ def _new_window_launch(app: Gio.AppInfo | None, target: str, parent: Gtk.Widget 
 
 
 def open_uri(uri: str, parent: Gtk.Window | None = None, on_error: Callable[[str], None] | None = None) -> None:
+    if os.environ.get("DEN_MAIL_DRY_OPEN"):  # UI tests: log the link instead of starting a browser
+        log.info("open_uri: %s", uri)
+        return
     scheme = urlparse(uri).scheme.lower()
     app = Gio.AppInfo.get_default_for_uri_scheme(scheme) if scheme in ("http", "https") else None
     if _new_window_launch(app, uri, parent):

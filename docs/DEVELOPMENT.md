@@ -130,6 +130,7 @@ metadata both use; add a `<release>` there with every version.
 | `DEN_MAIL_SESSION_URL` | JMAP session URL (default `https://api.fastmail.com/jmap/session`) |
 | `DEN_MAIL_DEBUG=1` | log every JMAP request (method names and sizes, never bodies) |
 | `DEN_MAIL_NO_WEBKIT=1` | force the text renderer for HTML mail |
+| `DEN_MAIL_DRY_OPEN=1` | log links and attachments instead of opening them (UI tests) |
 | `DEN_MAIL_AUTOPILOT` | script to run after start-up (see above) |
 | `DEN_MAIL_ASSISTANT_KEY` | the assistant's API key instead of the keyring |
 | `DEN_MAIL_TIMING=1` | log `timing:` marks for start-up, folder switch, search and opening (see [BENCHMARK.md](BENCHMARK.md)) |
