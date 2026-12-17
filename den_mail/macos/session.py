@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 
 REASON = "unlock Den Mail"
 _observers: list = []
+_EXTRA_NAMES: tuple[str, ...] = ()  # tests add a name of their own
 
 
 def can_authenticate() -> bool:
@@ -60,8 +61,11 @@ def watch_screen_lock(on_lock: Callable[[], None]) -> list:
     (fast user switching) or the Mac goes to sleep. Returns tokens for the caller to keep."""
     observer = _DenScreenLockObserver.alloc().initWithCallback_(on_lock)
     distributed = Foundation.NSDistributedNotificationCenter.defaultCenter()
-    for name in ("com.apple.screenIsLocked", "com.apple.screensaver.didstart"):
-        distributed.addObserver_selector_name_object_(observer, b"fire:", name, None)
+    for name in ("com.apple.screenIsLocked", "com.apple.screensaver.didstart", *_EXTRA_NAMES):
+        # AppKit holds distributed notifications back while the app is not active, which is
+        # exactly when the screen locks: ask for them at once.
+        distributed.addObserver_selector_name_object_suspensionBehavior_(
+            observer, b"fire:", name, None, Foundation.NSNotificationSuspensionBehaviorDeliverImmediately)
     try:
         import AppKit
 
@@ -71,4 +75,19 @@ def watch_screen_lock(on_lock: Callable[[], None]) -> list:
     except ImportError:
         pass
     _observers.append(observer)
+    global _pump
+    if not _pump:
+        # GTK's event loop takes the window events from AppKit but never runs the Cocoa run
+        # loop's other sources, which is where distributed notifications arrive: give it a
+        # turn now and then. A lock that follows a second later is soon enough.
+        _pump = GLib.timeout_add_seconds(1, _run_cocoa_sources)
     return [observer]
+
+
+_pump = 0
+
+
+def _run_cocoa_sources() -> bool:
+    Foundation.NSRunLoop.currentRunLoop().runMode_beforeDate_(Foundation.NSDefaultRunLoopMode,
+                                                              Foundation.NSDate.distantPast())
+    return True

@@ -145,3 +145,28 @@ def test_selection_and_links_through_the_placeholder():
     assert '"href":"https://example.com/x"' in str(value)
     value, _view = _render(html, False, webview._JS_LINK_AT % (300, 10))
     assert '"href":""' in str(value)
+
+
+def test_screen_lock_notification_reaches_the_gtk_main_loop(monkeypatch):
+    """Distributed notifications arrive although GTK, not Cocoa, runs the main loop."""
+    import subprocess
+
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import GLib, Gtk
+
+    from den_mail.macos import session
+
+    name = "io.github.felsenuboot.DenMail.test-lock"
+    monkeypatch.setattr(session, "_EXTRA_NAMES", (name,))
+    Gtk.init()
+    loop = GLib.MainLoop()
+    fired = []
+    session.watch_screen_lock(lambda: (fired.append(True), loop.quit()))
+    post = ("import Foundation; Foundation.NSDistributedNotificationCenter.defaultCenter()"
+            f".postNotificationName_object_userInfo_deliverImmediately_({name!r}, None, None, True)")
+    GLib.timeout_add(300, lambda: (subprocess.run([sys.executable, "-c", post], check=True), False)[1])
+    GLib.timeout_add_seconds(8, loop.quit)
+    loop.run()
+    assert fired
