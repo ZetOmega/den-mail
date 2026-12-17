@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
+from .. import shortcuts
 from ..html.compose import (
     email_body_text,
     format_address_list,
@@ -82,7 +83,7 @@ class ComposeWindow(Adw.Window):
         self.send_button = Gtk.Button()
         self.send_button.set_child(Adw.ButtonContent(icon_name="fm-send-symbolic", label="Send"))
         self.send_button.add_css_class("suggested-action")
-        self.send_button.set_tooltip_text("Send (Ctrl+Return)")
+        self.send_button.set_tooltip_text(f"Send ({shortcuts.label('Ctrl+Return')})")
         self.send_button.connect("clicked", lambda *_: self.send())
         header.pack_end(self.send_button)
         # Send later (#6): the presets, and a picker for any other time.
@@ -253,17 +254,21 @@ class ComposeWindow(Adw.Window):
             group.add_action(a)
         self.insert_action_group("compose", group)
         ctrl = Gtk.ShortcutController(scope=Gtk.ShortcutScope.LOCAL)
-        ctrl.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("<Control>Return"),
-                                           Gtk.NamedAction.new("compose.send")))
-        ctrl.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("<Control>s"),
-                                           Gtk.NamedAction.new("compose.save")))
-        ctrl.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("<Control>w"),
-                                           Gtk.CallbackAction.new(lambda *_: (self.close(), True)[1])))
+        for accel in shortcuts.for_platform(["<Control>Return"]):
+            ctrl.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(accel),
+                                               Gtk.NamedAction.new("compose.send")))
+        for accel in shortcuts.for_platform(["<Control>s"]):
+            ctrl.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(accel),
+                                               Gtk.NamedAction.new("compose.save")))
+        for accel in shortcuts.for_platform(["<Control>w"]):
+            ctrl.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(accel),
+                                               Gtk.CallbackAction.new(lambda *_: (self.close(), True)[1])))
         self.add_controller(ctrl)
         # Ctrl+Q would otherwise reach the application's quit accelerator and skip the draft prompt
         first = Gtk.ShortcutController(propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        first.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("<Control>q"),
-                                            Gtk.CallbackAction.new(lambda *_: (self.close(), True)[1])))
+        for accel in shortcuts.for_platform(["<Control>q"]):
+            first.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(accel),
+                                                Gtk.CallbackAction.new(lambda *_: (self.close(), True)[1])))
         self.add_controller(first)
 
     def _identity_strings(self) -> list[str]:

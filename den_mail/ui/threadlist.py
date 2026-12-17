@@ -9,6 +9,7 @@ import gi
 gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gtk
 
+from .. import shortcuts
 from ..classify.rules import CATEGORIES, CATEGORY_NAMES, PRIMARY
 from ..models.thread import SenderGroup, ThreadListModel, ThreadObject
 from .sidebar import DRAG_PREFIX
@@ -299,7 +300,7 @@ class ThreadList(Adw.NavigationPage):
         header = Adw.HeaderBar()
         self.title_widget = Adw.WindowTitle(title="Inbox", subtitle="")
         header.set_title_widget(self.title_widget)
-        self.search_button = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text="Search (Ctrl+F)")
+        self.search_button = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text=f"Search ({shortcuts.label('Ctrl+F')})")
         header.pack_end(self.search_button)
         # Unread filter (#34): the window re-runs the mailbox or search query with it.
         self.on_unread_filter: Callable[[bool], None] = lambda on: None
@@ -422,7 +423,7 @@ class ThreadList(Adw.NavigationPage):
         self.selection_count = Gtk.Label(label="0 selected", ellipsize=3)
         self.selection_count.add_css_class("dim-label")
         bar.pack_start(self.selection_count)
-        all_btn = Gtk.Button(label="All", action_name="win.select-all", tooltip_text="Select all (Ctrl+A)")
+        all_btn = Gtk.Button(label="All", action_name="win.select-all", tooltip_text=f"Select all ({shortcuts.label('Ctrl+A')})")
         bar.pack_start(all_btn)
         more = Gio.Menu()
         more.append("Mark as read", "win.mark-read")

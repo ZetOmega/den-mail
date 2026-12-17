@@ -12,6 +12,8 @@ action muxer, so menus keep showing them next to their items.
 
 from __future__ import annotations
 
+import sys
+
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 # Action → accelerators. The first one is the one menus show.
@@ -43,6 +45,37 @@ ACCELS: dict[str, list[str]] = {
     "app.quit": ["<Control>q"],
 }
 
+IS_MACOS = sys.platform == "darwin"
+
+
+def for_platform(accels: list[str]) -> list[str]:
+    """On macOS every Control shortcut also answers to Command, which comes first (menus show
+    it): Cmd+N, Cmd+F, Cmd+, as on any Mac. Elsewhere the list is unchanged."""
+    if not IS_MACOS:
+        return list(accels)
+    out: list[str] = []
+    for accel in accels:
+        if "<Control>" in accel:
+            out.append(accel.replace("<Control>", "<Meta>"))
+        out.append(accel)
+    return out
+
+
+def shown(accels: list[str]) -> list[str]:
+    """The accelerators to show in the shortcuts dialog: on macOS the Command ones only."""
+    return [a.replace("<Control>", "<Meta>") for a in accels] if IS_MACOS else list(accels)
+
+
+def label(text: str) -> str:
+    """A shortcut as UI text: "Ctrl+Shift+L" stays on Linux and reads "⇧⌘L" on macOS."""
+    if not IS_MACOS or "Ctrl+" not in text:
+        return text
+    *mods, key = text.split("+")
+    symbols = {"Alt": "⌥", "Shift": "⇧", "Ctrl": "⌘"}  # in Apple's order: ⌥ ⇧ ⌘
+    key = {"Return": "↩", "comma": ","}.get(key, key)
+    return "".join(symbols[m] for m in symbols if m in mods) + (key.upper() if len(key) == 1 else key)
+
+
 # Two-key sequences, Gmail style: "g" then "i" goes to the Inbox.
 CHORDS: dict[tuple[str, str], str] = {
     ("g", "i"): "win.goto-inbox",
@@ -68,7 +101,8 @@ DIALOG: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
                      ("Quit", "app.quit"))),
 )
 
-_MODIFIERS = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK
+_MODIFIERS = (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK
+              | Gdk.ModifierType.META_MASK)
 # Chord keys are matched like the accelerators (Caps Lock and non-Latin layouts included).
 _CHORD_TRIGGERS = {key: Gtk.ShortcutTrigger.parse_string(key) for keys in CHORDS for key in keys}
 
@@ -76,15 +110,15 @@ _CHORD_TRIGGERS = {key: Gtk.ShortcutTrigger.parse_string(key) for keys in CHORDS
 def dialog_accelerator(ref: str, *extra: str) -> str:
     """The accelerator string of a DIALOG entry: its action's keys, a chord, or the literal."""
     if ref in ACCELS:
-        keys = list(ACCELS[ref])
+        keys = shown(ACCELS[ref])
     else:
-        keys = ["+".join(chord) for chord, action in CHORDS.items() if action == ref] or [ref]
+        keys = ["+".join(chord) for chord, action in CHORDS.items() if action == ref] or shown([ref])
     return " ".join([*keys, *extra])
 
 
 def application_accels() -> dict[str, list[str]]:
     """The accelerators that belong to the application itself (app.*)."""
-    return {action: accels for action, accels in ACCELS.items() if action.startswith("app.")}
+    return {action: for_platform(accels) for action, accels in ACCELS.items() if action.startswith("app.")}
 
 
 class Chords:
@@ -121,7 +155,7 @@ def install(window: Adw.Window | Adw.ApplicationWindow) -> None:
             continue
         # The muxer remembers the accelerator registered last as the one menus
         # display, so the alternatives go first and the primary one wins.
-        for accel in reversed(accels):
+        for accel in reversed(for_platform(accels)):
             ctrl.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(accel),
                                                Gtk.NamedAction.new(action)))
     host.add_controller(ctrl)

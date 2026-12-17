@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from gi.repository import Adw, GLib, Gtk
 
-from .. import version_string
+from .. import shortcuts, version_string
 from .a11y import watch as _a11y_watch
 
 REMOTE_OPTIONS = ["ask", "always", "never"]
@@ -235,7 +235,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         polkit = lock.policy_installed()
         keyring = lock.keyring_available()
         group = Adw.PreferencesGroup(title="Lock", description="A privacy screen for the mail; nothing is encrypted by it.")
-        enable = Adw.SwitchRow(title="Lock screen", subtitle="Lock in the main menu, Ctrl+Shift+L",
+        enable = Adw.SwitchRow(title="Lock screen", subtitle=f"Lock in the main menu, {shortcuts.label('Ctrl+Shift+L')}",
                                active=config.get("lock_enabled", False))
         methods = ([lock.METHOD_SYSTEM] if polkit else []) + [lock.METHOD_PASSPHRASE, lock.METHOD_PIN] \
             + ([lock.METHOD_KEYRING] if keyring else [])
@@ -428,7 +428,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         sync = Adw.PreferencesGroup(title="Sync and notifications")
         sync.add(_switch(config, "notify_new_mail", True, "Notify about new mail"))
         sync.add(_switch(config, "run_in_background", False, "Keep running when the window is closed",
-                         "Syncing and notifications go on; Quit (Ctrl+Q) ends it"))
+                         f"Syncing and notifications go on; Quit ({shortcuts.label('Ctrl+Q')}) ends it"))
         page.add(sync)
 
         page.add(self._privacy_group(config, on_lock_changed))
